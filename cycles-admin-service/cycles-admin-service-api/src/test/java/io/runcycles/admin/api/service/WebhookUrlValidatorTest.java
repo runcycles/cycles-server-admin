@@ -344,6 +344,51 @@ class WebhookUrlValidatorTest {
     }
 
     @Test
+    void matchesGlob_wildcardsNeverMoveTheEffectiveHost() {
+        String rule = "https://*.example.com/*";
+        assertThat(urlValidator.matchesGlob("https://attacker.net/a.example.com/x", rule)).isFalse();
+        assertThat(urlValidator.matchesGlob("https://attacker.net/?.example.com/x", rule)).isFalse();
+        assertThat(urlValidator.matchesGlob("https://a.example.com.attacker.net/x", rule)).isFalse();
+        assertThat(urlValidator.matchesGlob("https://a.example.com@attacker.net/x", rule)).isFalse();
+        assertThat(urlValidator.matchesGlob("https://attacker.net/x#.example.com/", rule)).isFalse();
+        assertThat(urlValidator.matchesGlob("https://attacker.net/a.example.com/x", "*.example.com/*")).isFalse();
+    }
+
+    @Test
+    void matchesGlob_keepsAcceptingNestedPathsQueriesAndFragments() {
+        String rule = "https://*.example.com/*";
+        assertThat(urlValidator.matchesGlob("https://hooks.example.com/v1/events", rule)).isTrue();
+        assertThat(urlValidator.matchesGlob("https://a.example.com/hook?token=1", rule)).isTrue();
+        assertThat(urlValidator.matchesGlob("https://a.example.com/hook#frag", rule)).isTrue();
+        assertThat(urlValidator.matchesGlob("https://a.example.com", rule)).isTrue();
+        assertThat(urlValidator.matchesGlob("https://a.example.com/hook?token=1", "https://a.example.com/hook")).isFalse();
+        assertThat(urlValidator.matchesGlob("https://a.example.com/?mode=one", "https://a.example.com/?mode=*")).isTrue();
+        assertThat(urlValidator.matchesGlob("https://a.example.com/", "https://a.example.com/?mode=*")).isFalse();
+    }
+
+    @Test
+    void matchesGlob_comparesSchemePortAndUnicodeHostsByComponent() {
+        assertThat(urlValidator.matchesGlob("https://a.example.com/x", "*.example.com/*")).isTrue();
+        assertThat(urlValidator.matchesGlob("http://a.example.com/x", "*://*.example.com/*")).isTrue();
+        assertThat(urlValidator.matchesGlob("https://a.example.com/x", "http://*.example.com/*")).isFalse();
+        assertThat(urlValidator.matchesGlob("http://a.example.com/x", "https://*.example.com/*")).isFalse();
+        assertThat(urlValidator.matchesGlob("https://a.example.com:8443/x", "https://*.example.com/*")).isFalse();
+        assertThat(urlValidator.matchesGlob("https://a.example.com:8443/x", "https://*.example.com:8443/*")).isTrue();
+        assertThat(urlValidator.matchesGlob("https://a.example.com:443/x", "https://*.example.com:*/*")).isTrue();
+        assertThat(urlValidator.matchesGlob("http://a.example.com/x", "http://a.example.com/*")).isTrue();
+        assertThat(urlValidator.matchesGlob("https://[2001:db8::1]/x", "https://[2001:db8::1]/*")).isTrue();
+        assertThat(urlValidator.matchesGlob("https://hooks.xn--bcher-kva.de/x", "https://*.bücher.de/*")).isTrue();
+        assertThat(urlValidator.matchesGlob("https://a.example.com/x", "https://a.example.com:bad/*")).isFalse();
+        assertThat(urlValidator.matchesGlob("https://a.example.com/x", "https://")).isFalse();
+        assertThat(urlValidator.matchesGlob("https://a.example.com/x", " ")).isFalse();
+        assertThat(urlValidator.matchesGlob("https://a.example.com/x", null)).isFalse();
+        assertThat(urlValidator.matchesGlob(null, "https://a.example.com/*")).isFalse();
+        assertThat(urlValidator.matchesGlob("not a url", "https://a.example.com/*")).isFalse();
+        assertThat(urlValidator.matchesGlob("/relative/path", "https://a.example.com/*")).isFalse();
+        assertThat(urlValidator.matchesGlob("ftp://a.example.com/x", "*://a.example.com:*/*")).isFalse();
+    }
+
+    @Test
     void validate_ftpScheme_throws() {
         when(configRepository.get()).thenReturn(configNoCidrBlock(true));
 

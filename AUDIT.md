@@ -1,5 +1,18 @@
 # Complete Budget Governance v0.1.25.56 — Admin Server Audit
 
+## 2026-11-30 — Webhook URL allowlist host boundary
+
+`WebhookUrlValidator.matchesGlob` used to turn a pattern into one regex over the whole URL, with `*` as `.*`. A wildcard could therefore cross the host boundary: `https://attacker.net/a.example.com/x` matched `https://*.example.com/*`, so a subscription for a host outside the allowlist could be created.
+
+The validator now matches the scheme, host, port, path, query and fragment separately, using the same rules as the cycles-server-events delivery-time guard (events PR for 0.1.25.31):
+- A host `*` stays within the host, and a target URL with user-info never matches.
+- The port must match, with the scheme's default port when omitted.
+- A path `*` spans segments. A pattern whose path ends in `*` and has no query or fragment of its own accepts any query and fragment, so existing patterns such as `https://*.example.com/*` keep accepting `/v1/events` and `?token=1`.
+- Scheme-less and `*://` patterns match either web scheme, and HTTP still requires `allow_http`.
+- Literal pattern host labels are converted to punycode.
+
+The governance spec gives only the example `"https://*.example.com/*"` and does not define the glob grammar. The two services now agree on that example and on the bypass cases. `WebhookUrlValidatorTest` covers the host-boundary bypasses, the patterns that must keep working, schemes, ports, IPv6 and IDN hosts, and malformed input.
+
 ## 2026-11-30 — Dependabot dependency review
 
 PR #268 updates the Redis client from Jedis 8.0.2 to 8.1.0. PR #270 updates the Maven Flatten Plugin from 1.9.0 to 1.10.0 for published POM generation.
