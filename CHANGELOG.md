@@ -14,6 +14,11 @@ changes to request/response bodies or Lua-script semantics would require a
 minor bump. Additive fields (new optional response fields, new enum values,
 new optional request fields) are **not** considered breaking.
 
+## [0.1.25.57] — 2026-11-30
+
+- Fixed a webhook URL allowlist bypass. An `allowed_url_patterns` wildcard could match across the host boundary, so `https://attacker.net/a.example.com/x` was accepted for `https://*.example.com/*`. Patterns now match the scheme, host, port, path, query and fragment separately. Existing patterns such as `https://*.example.com/*` still accept nested paths, queries and fragments, and Unicode hostnames in patterns match their punycode form. Ships with `cycles-server-events` 0.1.25.31, which applies the same rules at delivery. (#271)
+- Updated the Redis client to Jedis 8.1.0 (#268) and the Maven Flatten Plugin to 1.10.0 (#270). Updated production image versions, including the full-stack events worker to 0.1.25.31.
+
 ## [0.1.25.56] — 2026-11-26
 
 - Enforced tenant and scope restrictions on reads, corrected credential error responses and aligned new API keys with the default permission set.

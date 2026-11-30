@@ -1,4 +1,8 @@
-# Complete Budget Governance v0.1.25.56 — Admin Server Audit
+# Complete Budget Governance v0.1.25.57 — Admin Server Audit
+
+## 2026-11-30 — Release preparation for 0.1.25.57
+
+The Maven revision and production Compose images are aligned at 0.1.25.57. The full-stack Compose file runs events worker 0.1.25.31. The release includes PR #271 (allowlist host boundary) and the Dependabot updates from PR #268 and PR #270, and ships together with `cycles-server-events` 0.1.25.31. Before the release, `mvn -B verify` passed 1,009 API tests and all coverage checks, using the local contract spec.
 
 ## 2026-11-30 — Webhook URL allowlist host boundary
 
