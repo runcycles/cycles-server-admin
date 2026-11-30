@@ -1,5 +1,9 @@
 # Complete Budget Governance v0.1.25.56 — Admin Server Audit
 
+## 2026-11-30 — Dependabot dependency review
+
+PR #268 updates the Redis client from Jedis 8.0.2 to 8.1.0. PR #270 updates the Maven Flatten Plugin from 1.9.0 to 1.10.0 for published POM generation.
+
 ## 2026-11-27 — Follow-up review against main
 
 Funding commits the ledger balance, replay response, immutable event, lookup indexes and pending webhook dispatch in one Redis script. The recovery job can finish delivery after a process restart using the original event ID. Funding accepts requests without an idempotency key. The governance contract at revision 0.1.25.44 documents the 24-hour replay window and the effect of reusing an expired key.
