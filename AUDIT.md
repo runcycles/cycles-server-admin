@@ -11,7 +11,7 @@ The validator now matches the scheme, host, port, path, query and fragment separ
 - Scheme-less and `*://` patterns match either web scheme, and HTTP still requires `allow_http`.
 - Literal pattern host labels are converted to punycode.
 
-The governance spec gives only the example `"https://*.example.com/*"` and does not define the glob grammar. The two services now agree on that example and on the bypass cases. `WebhookUrlValidatorTest` covers the host-boundary bypasses, the patterns that must keep working, schemes, ports, IPv6 and IDN hosts, and malformed input.
+The governance spec gives only the example `"https://*.example.com/*"` and does not define the glob grammar. The two services now agree on that example and on the bypass cases. `WebhookUrlValidatorTest` covers the host-boundary bypasses, the patterns that must keep working, schemes, ports, IPv6 and IDN hosts, and malformed input. Every component boundary branch in the new matcher is exercised, so the unit-only CI job keeps the API module's 95% branch gate.
 
 ## 2026-11-30 — Dependabot dependency review
 

@@ -389,6 +389,31 @@ class WebhookUrlValidatorTest {
     }
 
     @Test
+    void matchesGlob_coversEveryComponentBoundary() {
+        // Target without a host, or carrying user-info, never matches.
+        assertThat(urlValidator.matchesGlob("https:///x", "https://*/*")).isFalse();
+        assertThat(urlValidator.matchesGlob("https://user@a.example.com/x", "https://*.example.com/*")).isFalse();
+        // A pattern without an authority never matches.
+        assertThat(urlValidator.matchesGlob("https://a.example.com/x", "https:///x")).isFalse();
+        // A pattern without a path means the root path only.
+        assertThat(urlValidator.matchesGlob("https://a.example.com/", "https://a.example.com")).isTrue();
+        assertThat(urlValidator.matchesGlob("https://a.example.com/x", "https://a.example.com")).isFalse();
+        // Path, explicit fragment and empty host labels.
+        assertThat(urlValidator.matchesGlob("https://a.example.com/other", "https://a.example.com/hooks/*")).isFalse();
+        assertThat(urlValidator.matchesGlob("https://a.example.com/x#v1", "https://a.example.com/*#v1")).isTrue();
+        assertThat(urlValidator.matchesGlob("https://a.example.com/x#v2", "https://a.example.com/x#v1")).isFalse();
+        assertThat(urlValidator.matchesGlob("https://a.example.com/x", "https://a..example.com/*")).isFalse();
+    }
+
+    @Test
+    void validate_emptyPatternListAndInvalidCidrEntriesDoNotRestrict() {
+        when(configRepository.get()).thenReturn(WebhookSecurityConfig.builder()
+            .allowHttp(true).blockedCidrRanges(List.of("10.0.0.0/x", "10.0.0.0/99")).allowedUrlPatterns(List.of()).build());
+
+        urlValidator.validate("http://192.0.2.10/webhook");
+    }
+
+    @Test
     void validate_ftpScheme_throws() {
         when(configRepository.get()).thenReturn(configNoCidrBlock(true));
 
