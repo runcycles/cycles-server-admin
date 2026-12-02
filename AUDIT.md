@@ -1,5 +1,9 @@
 # Complete Budget Governance v0.1.25.57 — Admin Server Audit
 
+## 2026-12-02 — Release preparation for 0.1.25.58
+
+The Maven revision and production Compose images are aligned at 0.1.25.58. The full-stack Compose file now runs events worker 0.1.25.33, skipping 0.1.25.32. 0.1.25.33 includes the #203 dispatch stall fix; see its upgrade notes for stranded tenant heads and per-key ACL grants. The release includes PR #274 (#273, canonical IPv6 allowlist literals). `ContractSpecLoader.SPEC_REVISION` moves to cycles-protocol `8cefecf` (governance 0.1.25.45), which adds the normative `allowed_url_patterns` grammar and its conformance vectors. That spec change is description-only.
+
 ## 2026-12-02 — IPv6 allowlist literals compared in canonical form (#273)
 
 **Symptom.** `WebhookUrlValidator` compared a bracketed IPv6 host in an `allowed_url_patterns` entry with the URL's host exactly as written. The events worker's `WebhookUrlGuard` (0.1.25.32) canonicalizes both through okhttp. A pattern and a URL that spelled the same address differently, such as `[2001:0db8::1]` and `[2001:db8::1]`, were rejected at save time but would have been delivered. Admin was the stricter side, so this was not a bypass, but the two matchers disagreed.
