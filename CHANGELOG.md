@@ -14,6 +14,10 @@ changes to request/response bodies or Lua-script semantics would require a
 minor bump. Additive fields (new optional response fields, new enum values,
 new optional request fields) are **not** considered breaking.
 
+## [Unreleased]
+
+- Webhook URL allowlist patterns now compare bracketed IPv6 literals in canonical form, matching `cycles-server-events` 0.1.25.32. A pattern such as `https://[2001:0db8::1]/*` now accepts `https://[2001:db8::1]/hooks` instead of rejecting it at save time. An IPv4-mapped literal compares as its IPv4 address, and a literal the events worker would reject, such as one with a zone ID or a zero-padded IPv4 octet, matches nothing. (#273)
+
 ## [0.1.25.57] — 2026-11-30
 
 - Fixed a webhook URL allowlist bypass. An `allowed_url_patterns` wildcard could match across the host boundary, so `https://attacker.net/a.example.com/x` was accepted for `https://*.example.com/*`. Patterns now match the scheme, host, port, path, query and fragment separately. Existing patterns such as `https://*.example.com/*` still accept nested paths, queries and fragments, and Unicode hostnames in patterns match their punycode form. Ships with `cycles-server-events` 0.1.25.31, which applies the same rules at delivery. (#271)
