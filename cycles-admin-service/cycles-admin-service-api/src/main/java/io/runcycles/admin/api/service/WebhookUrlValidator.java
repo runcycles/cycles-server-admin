@@ -188,6 +188,8 @@ public class WebhookUrlValidator {
             var authority = RULE_AUTHORITY.matcher(rule.getRawAuthority());
             if (!authority.matches()) return false;
             String hostPattern = asciiHostPattern(authority.group(1));
+            String host = canonicalHost(target.getHost());
+            if (hostPattern == null || host == null) return false;
             int defaultPort = "https".equals(scheme) ? 443 : 80;
             int port = target.getPort() == -1 ? defaultPort : target.getPort();
             String portPattern = authority.group(2) == null ? Integer.toString(defaultPort) : authority.group(2);
@@ -197,7 +199,7 @@ public class WebhookUrlValidator {
             boolean openTail = rulePath.endsWith("*");
             String queryPattern = rule.getRawQuery() == null && openTail ? "*" : rule.getRawQuery();
             String fragmentPattern = rule.getRawFragment() == null && openTail ? "*" : rule.getRawFragment();
-            return glob(target.getHost().toLowerCase(java.util.Locale.ROOT), hostPattern)
+            return glob(host, hostPattern)
                     && glob(Integer.toString(port), portPattern)
                     && glob(targetPath, rulePath)
                     && optionalGlob(target.getRawQuery(), queryPattern)
@@ -209,7 +211,7 @@ public class WebhookUrlValidator {
 
     /** Lowercase and punycode each literal label; wildcard labels stay as written. */
     private static String asciiHostPattern(String host) {
-        if (host.startsWith("[")) return host.toLowerCase(java.util.Locale.ROOT);
+        if (host.startsWith("[")) return canonicalIpv6(host);
         String[] labels = host.split("\\.", -1);
         for (int i = 0; i < labels.length; i++) {
             String label = labels[i];
@@ -219,6 +221,61 @@ public class WebhookUrlValidator {
             labels[i] = label.toLowerCase(java.util.Locale.ROOT);
         }
         return String.join(".", labels);
+    }
+
+    // Hex groups of at most four digits, optionally ending in a dotted IPv4 address
+    // whose octets have no leading zeros. Java accepts both of those spellings; okhttp does not.
+    private static final Pattern IPV6_LITERAL = Pattern.compile(
+            "(?=.*:)(?:[0-9A-Fa-f]{1,4}|:)(?::[0-9A-Fa-f]{0,4})*"
+            + "(?::(?:0|[1-9][0-9]{0,2})(?:[.](?:0|[1-9][0-9]{0,2})){3})?");
+
+    /** The URL host in the form patterns are compared against; null for a malformed IPv6 literal. */
+    private static String canonicalHost(String host) {
+        return host.startsWith("[") ? canonicalIpv6(host) : host.toLowerCase(java.util.Locale.ROOT);
+    }
+
+    /**
+     * Canonical spelling of a bracketed IPv6 literal, matching the okhttp form the
+     * events worker compares: RFC 5952 (lowercase, no leading zeros, the longest run
+     * of two or more zero groups compressed, the first on a tie), and an IPv4-mapped
+     * address as its dotted IPv4 form. Returns null for a literal okhttp would reject,
+     * so it matches nothing. The bracketed form keeps {@code InetAddress} on its IPv6
+     * literal parser, so no DNS lookup occurs.
+     */
+    static String canonicalIpv6(String bracketed) {
+        if (bracketed.length() < 3 || !bracketed.startsWith("[") || !bracketed.endsWith("]")) return null;
+        String literal = bracketed.substring(1, bracketed.length() - 1);
+        if (!IPV6_LITERAL.matcher(literal).matches()) return null;
+        InetAddress address;
+        try {
+            address = InetAddress.getByName(bracketed);
+        } catch (UnknownHostException malformed) {
+            return null;
+        }
+        byte[] bytes = address.getAddress();
+        if (bytes.length == 4) return address.getHostAddress();
+        int bestStart = -1;
+        int bestLength = 0;
+        for (int group = 0; group < 8; ) {
+            int start = group;
+            while (group < 8 && bytes[group * 2] == 0 && bytes[group * 2 + 1] == 0) group++;
+            if (group - start > bestLength && group - start >= 2) {
+                bestStart = start;
+                bestLength = group - start;
+            }
+            if (group == start) group++;
+        }
+        StringBuilder out = new StringBuilder("[");
+        for (int group = 0; group < 8; group++) {
+            if (group == bestStart) {
+                out.append("::");
+                group += bestLength - 1;
+                continue;
+            }
+            if (out.length() > 1 && out.charAt(out.length() - 1) != ':') out.append(':');
+            out.append(Integer.toHexString(((bytes[group * 2] & 0xFF) << 8) | (bytes[group * 2 + 1] & 0xFF)));
+        }
+        return out.append(']').toString();
     }
 
     /** A {@code *} query or fragment rule also accepts a URL that has none. */

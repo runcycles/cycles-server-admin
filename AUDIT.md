@@ -1,5 +1,25 @@
 # Complete Budget Governance v0.1.25.57 — Admin Server Audit
 
+## 2026-12-02 — IPv6 allowlist literals compared in canonical form (#273)
+
+**Symptom.** `WebhookUrlValidator` compared a bracketed IPv6 host in an `allowed_url_patterns` entry with the URL's host exactly as written. The events worker's `WebhookUrlGuard` (0.1.25.32) canonicalizes both through okhttp. A pattern and a URL that spelled the same address differently, such as `[2001:0db8::1]` and `[2001:db8::1]`, were rejected at save time but would have been delivered. Admin was the stricter side, so this was not a bypass, but the two matchers disagreed.
+
+**Fix.** `canonicalIpv6` rewrites a bracketed literal, on both the pattern host and the URL host, into the form okhttp produces:
+
+- RFC 5952: lowercase, no leading zeros, and the longest run of two or more zero groups compressed (the first one on a tie)
+- an IPv4-mapped address as its dotted IPv4 form, without brackets
+
+A literal okhttp would reject returns null, so it matches nothing, even against `https://*/*`. This includes a zone ID, a hex group over four digits, or an embedded IPv4 octet with a leading zero such as `[::ffff:192.0.2.01]`, which Java alone would accept. A pattern check enforces this before parsing. The bracketed string is passed to `InetAddress.getByName`, which keeps Java on its IPv6-literal parser, so no DNS lookup occurs. Admin has no okhttp dependency. Adding one for this alone was rejected in favor of about 30 lines.
+
+**Verification.**
+
+- Compared against `okhttp3.HttpUrl` (events' version): 200,000 random valid literals (uppercase, zero-padded, tied zero runs, IPv4-mapped), then 74,632 inputs that `java.net.URI` accepts, mixing valid literals with five-digit groups, padded octets and random strings. Both runs found no mismatches.
+- Codex review round 1 found the padded-octet case, which Java accepts and okhttp rejects. It is now rejected and covered by tests.
+- `matchesGlob_comparesIpv6LiteralsInCanonicalForm` runs the IPv6 cases from events' `WebhookUrlGuardTest.patternsRespectOriginAndPathBoundaries`, plus both spelling directions and IPv4-mapped cases. `canonicalIpv6_followsRfc5952` covers compression, ties and the malformed inputs.
+- `mvn -B verify --file cycles-admin-service/pom.xml`, with `-Dcontract.spec.url` set to the pinned spec revision as a local file: 1,013 API tests, all coverage checks met.
+
+The grammar itself remains unspecified in the governance spec. That work is tracked in cycles-protocol#177.
+
 ## 2026-11-30 — Release preparation for 0.1.25.57
 
 The Maven revision and production Compose images are aligned at 0.1.25.57. The full-stack Compose file runs events worker 0.1.25.31. The release includes PR #271 (allowlist host boundary) and the Dependabot updates from PR #268 and PR #270, and ships together with `cycles-server-events` 0.1.25.31. Before the release, `mvn -B verify` passed 1,009 API tests and all coverage checks, using the local contract spec.

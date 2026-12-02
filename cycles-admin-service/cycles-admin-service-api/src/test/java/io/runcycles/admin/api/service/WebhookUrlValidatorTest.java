@@ -389,6 +389,53 @@ class WebhookUrlValidatorTest {
     }
 
     @Test
+    void matchesGlob_comparesIpv6LiteralsInCanonicalForm() {
+        // The same cases as cycles-server-events WebhookUrlGuardTest.patternsRespectOriginAndPathBoundaries.
+        assertThat(urlValidator.matchesGlob("https://[2001:db8::1]/", "https://[2001:db8::1]/*")).isTrue();
+        assertThat(urlValidator.matchesGlob("https://[2001:db8::1]/hooks/item", "https://*/hooks/*")).isTrue();
+        assertThat(urlValidator.matchesGlob("https://[2001:db8::1]:8443/hooks/item", "https://*/hooks/*")).isFalse();
+        assertThat(urlValidator.matchesGlob("https://[2001:0db8:0:0::1]/hooks/item", "https://[2001:0DB8:0000::1]/hooks/*")).isTrue();
+        assertThat(urlValidator.matchesGlob("https://[2001:db8::1]/hooks/item", "https://[2001:0db8::1]/hooks/*")).isTrue();
+        assertThat(urlValidator.matchesGlob("https://[2001:0db8::1]/hooks/item", "https://[2001:db8::1]/hooks/*")).isTrue();
+        assertThat(urlValidator.matchesGlob("https://[2001:db8::1]/hooks/item", "https://[2001:db8::2]/hooks/*")).isFalse();
+        assertThat(urlValidator.matchesGlob("https://[2001:db8::1]/hooks/item", "https://[2001::db8::1]/hooks/*")).isFalse();
+        // An IPv4-mapped literal compares as its IPv4 form, as okhttp spells it.
+        assertThat(urlValidator.matchesGlob("https://[::ffff:192.0.2.1]/x", "https://192.0.2.1/*")).isTrue();
+        assertThat(urlValidator.matchesGlob("https://192.0.2.1/x", "https://[::ffff:c000:201]/*")).isTrue();
+        // Spellings Java accepts but okhttp rejects match nothing, on either side.
+        assertThat(urlValidator.matchesGlob("https://192.0.2.1/x", "https://[::ffff:192.0.2.01]/*")).isFalse();
+        assertThat(urlValidator.matchesGlob("https://[::ffff:192.0.2.01]/x", "https://192.0.2.1/*")).isFalse();
+        assertThat(urlValidator.matchesGlob("https://[::ffff:192.0.2.01]/x", "https://*/*")).isFalse();
+        assertThat(urlValidator.matchesGlob("https://[2001:db8::00001]/x", "https://*/*")).isFalse();
+        assertThat(urlValidator.matchesGlob("https://[fe80::1%25eth0]/x", "https://*/*")).isFalse();
+    }
+
+    @Test
+    void canonicalIpv6_followsRfc5952() {
+        assertThat(WebhookUrlValidator.canonicalIpv6("[2001:0DB8:0000:0000:0000:0000:0000:0001]")).isEqualTo("[2001:db8::1]");
+        assertThat(WebhookUrlValidator.canonicalIpv6("[::]")).isEqualTo("[::]");
+        assertThat(WebhookUrlValidator.canonicalIpv6("[0:0:0:0:0:0:0:1]")).isEqualTo("[::1]");
+        assertThat(WebhookUrlValidator.canonicalIpv6("[2001:db8:0:0:1:0:0:0]")).isEqualTo("[2001:db8:0:0:1::]");
+        assertThat(WebhookUrlValidator.canonicalIpv6("[1:0:0:2:3:0:0:4]")).isEqualTo("[1::2:3:0:0:4]");
+        assertThat(WebhookUrlValidator.canonicalIpv6("[2001:db8:0:1:1:1:1:1]")).isEqualTo("[2001:db8:0:1:1:1:1:1]");
+        assertThat(WebhookUrlValidator.canonicalIpv6("[1:0:0:2:0:0:0:3]")).isEqualTo("[1:0:0:2::3]");
+        assertThat(WebhookUrlValidator.canonicalIpv6("[fe80::1:0]")).isEqualTo("[fe80::1:0]");
+        assertThat(WebhookUrlValidator.canonicalIpv6("[::ffff:192.0.2.1]")).isEqualTo("192.0.2.1");
+        assertThat(WebhookUrlValidator.canonicalIpv6("[2001::db8::1]")).isNull();
+        assertThat(WebhookUrlValidator.canonicalIpv6("[example.com]")).isNull();
+        assertThat(WebhookUrlValidator.canonicalIpv6("[1.2.3.4]")).isNull();
+        assertThat(WebhookUrlValidator.canonicalIpv6("[]")).isNull();
+        assertThat(WebhookUrlValidator.canonicalIpv6("[::1")).isNull();
+        assertThat(WebhookUrlValidator.canonicalIpv6("[fe80::1%eth0]")).isNull();
+        assertThat(WebhookUrlValidator.canonicalIpv6("[::ffff:192.0.2.01]")).isNull();
+        assertThat(WebhookUrlValidator.canonicalIpv6("[2001:db8::00001]")).isNull();
+        assertThat(WebhookUrlValidator.canonicalIpv6("[.::1]")).isNull();
+        assertThat(WebhookUrlValidator.canonicalIpv6("2001:db8::1]")).isNull();
+        assertThat(WebhookUrlValidator.canonicalIpv6("[2001:db8::1")).isNull();
+        assertThat(WebhookUrlValidator.canonicalIpv6("[::1.2.3.4]")).isEqualTo("[::102:304]");
+    }
+
+    @Test
     void matchesGlob_coversEveryComponentBoundary() {
         // Target without a host, or carrying user-info, never matches.
         assertThat(urlValidator.matchesGlob("https:///x", "https://*/*")).isFalse();
