@@ -14,9 +14,10 @@ changes to request/response bodies or Lua-script semantics would require a
 minor bump. Additive fields (new optional response fields, new enum values,
 new optional request fields) are **not** considered breaking.
 
-## [Unreleased]
+## [0.1.25.58] — 2026-12-02
 
 - Webhook URL allowlist patterns now compare bracketed IPv6 literals in canonical form, matching `cycles-server-events` 0.1.25.32. A pattern such as `https://[2001:0db8::1]/*` now accepts `https://[2001:db8::1]/hooks` instead of rejecting it at save time. An IPv4-mapped literal compares as its IPv4 address, and a literal the events worker would reject, such as one with a zone ID or a zero-padded IPv4 octet, matches nothing. (#273)
+- Updated the full-stack production Compose file to events worker 0.1.25.33 (which fixes a dispatch stall, #203). The contract tests now pin governance spec 0.1.25.45, which defines the `allowed_url_patterns` matching grammar this release implements.
 
 ## [0.1.25.57] — 2026-11-30
 
