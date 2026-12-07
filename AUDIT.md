@@ -1,5 +1,13 @@
 # Complete Budget Governance v0.1.25.57 — Admin Server Audit
 
+## 2026-12-07 — Silence the Jedis RESP3 auto-negotiation warning
+
+**Symptom.** Admin logged `Jedis does not support RESP3 protocol auto-negotiation...` at WARN every time it opened a Redis connection: scheduler tasks, the category-boundary reconciler, and the `commons-pool-evictor` refilling idle connections every 30 seconds. During a Redis outage it logged one warning per reconnect attempt, alongside the real connection failure.
+
+**Cause.** In Jedis 8, `DefaultJedisClientConfig.builder()` enables protocol auto-negotiation by default. The legacy `Jedis`/`JedisPool` API cannot use RESP3, so it turns negotiation off and logs a WARN each time it creates a connection. cycles-server is not affected: it uses the `JedisPool(config, host, port, timeout[, password])` constructors, which leave auto-negotiation off. The events worker received the same fix in cycles-server-events #210.
+
+**Fix.** `RedisConfig.clientConfig()` sets `autoNegotiateProtocol(false)`. The wire protocol stays RESP2, the same as before, so no commands or Lua scripts change. `RedisConfigTest.clientConfig_disablesResp3AutoNegotiation` checks the setting, both with and without a password.
+
 ## 2026-12-02 — Release preparation for 0.1.25.58
 
 The Maven revision and production Compose images are aligned at 0.1.25.58. The full-stack Compose file now runs events worker 0.1.25.33, skipping 0.1.25.32. 0.1.25.33 includes the #203 dispatch stall fix; see its upgrade notes for stranded tenant heads and per-key ACL grants. The release includes PR #274 (#273, canonical IPv6 allowlist literals). `ContractSpecLoader.SPEC_REVISION` moves to cycles-protocol `8cefecf` (governance 0.1.25.45), which adds the normative `allowed_url_patterns` grammar and its conformance vectors. That spec change is description-only.

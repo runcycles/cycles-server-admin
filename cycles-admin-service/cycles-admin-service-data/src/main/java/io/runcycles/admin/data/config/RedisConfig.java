@@ -19,13 +19,21 @@ public class RedisConfig {
         config.setMaxTotal(50);
         config.setMaxIdle(10);
         config.setMinIdle(5);
+        return new JedisPool(config, new HostAndPort(host, port), clientConfig());
+    }
+
+    DefaultJedisClientConfig clientConfig() {
         DefaultJedisClientConfig.Builder clientConfig = DefaultJedisClientConfig.builder()
             .connectionTimeoutMillis(2000)
-            .socketTimeoutMillis(2000);
+            .socketTimeoutMillis(2000)
+            // The legacy Jedis/JedisPool API is RESP2-only. Disable RESP3
+            // auto-negotiation explicitly so Jedis 8 does not log a WARN on
+            // every new connection (pool evictor refills, reconnect attempts).
+            .autoNegotiateProtocol(false);
         if (password != null && !password.isEmpty()) {
             clientConfig.password(password);
         }
-        return new JedisPool(config, new HostAndPort(host, port), clientConfig.build());
+        return clientConfig.build();
     }
     @Bean
     @Primary
