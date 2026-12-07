@@ -89,6 +89,16 @@ class RedisConfigTest {
         }
     }
 
+    @Test
+    @DisplayName("clientConfig() disables RESP3 auto-negotiation for the RESP2-only JedisPool API")
+    void clientConfig_disablesResp3AutoNegotiation() throws Exception {
+        assertThat(redisConfig.clientConfig().isAutoNegotiateProtocol()).isFalse();
+
+        setField("password", "secret");
+        assertThat(redisConfig.clientConfig().isAutoNegotiateProtocol()).isFalse();
+        assertThat(redisConfig.clientConfig().getPassword()).isEqualTo("secret");
+    }
+
     public static class MapperFixture {
         public String name;
     }
