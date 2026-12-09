@@ -14,6 +14,11 @@ changes to request/response bodies or Lua-script semantics would require a
 minor bump. Additive fields (new optional response fields, new enum values,
 new optional request fields) are **not** considered breaking.
 
+## [0.1.25.59] — 2026-12-09
+
+- Admin no longer logs a Jedis `RESP3 protocol auto-negotiation` WARN each time it opens a Redis connection. The client now disables auto-negotiation; the wire protocol stays RESP2, so no commands or Lua scripts change. (#277)
+- Updated the full-stack production Compose file to runtime `cycles-server` 0.1.25.64 and events worker 0.1.25.34. Runtime 0.1.25.63 and later enforce API key `scope_filter` and 0.1.25.64 honours budget-level `commit_overage_policy`; read the runtime upgrade notes before moving an existing deployment.
+
 ## [0.1.25.58] — 2026-12-02
 
 - Webhook URL allowlist patterns now compare bracketed IPv6 literals in canonical form, matching `cycles-server-events` 0.1.25.32. A pattern such as `https://[2001:0db8::1]/*` now accepts `https://[2001:db8::1]/hooks` instead of rejecting it at save time. An IPv4-mapped literal compares as its IPv4 address, and a literal the events worker would reject, such as one with a zone ID or a zero-padded IPv4 octet, matches nothing. (#273)

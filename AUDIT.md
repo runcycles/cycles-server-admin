@@ -1,5 +1,9 @@
 # Complete Budget Governance v0.1.25.57 — Admin Server Audit
 
+## 2026-12-09 — Release preparation for 0.1.25.59
+
+The Maven revision and production Compose images are aligned at 0.1.25.59. The release carries #277 (RESP3 warning, below) and no other code change. The full-stack production Compose file now runs runtime 0.1.25.64, which enforces API key `scope_filter` (0.1.25.63) and honours budget-level `commit_overage_policy` (0.1.25.64), and events worker 0.1.25.34, which carries the same RESP3 fix.
+
 ## 2026-12-07 — Silence the Jedis RESP3 auto-negotiation warning
 
 **Symptom.** Admin logged `Jedis does not support RESP3 protocol auto-negotiation...` at WARN every time it opened a Redis connection: scheduler tasks, the category-boundary reconciler, and the `commons-pool-evictor` refilling idle connections every 30 seconds. During a Redis outage it logged one warning per reconnect attempt, alongside the real connection failure.
