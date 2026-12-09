@@ -70,7 +70,7 @@ public class BudgetController {
         // or "tenant:acme/florb:blerp" (nonsense kind) was accepted, creating
         // ledgers that silently fail to match during enforcement.
         ScopeValidator.validateBudgetScope(request.getScope());
-        ScopeFilterUtil.enforceScopeFilter(httpRequest, request.getScope());
+        ScopeFilterUtil.enforceBudgetScopeFilter(httpRequest, request.getScope());
         // v0.1.25.14 dual-auth (spec v0.1.25.13). For ApiKeyAuth the tenant
         // is implicit from the authenticated key; for AdminKeyAuth it must
         // come from the request body. Enforce the conditional contract:
@@ -142,7 +142,10 @@ public class BudgetController {
             @RequestParam(required = false) String sort_by,
             @RequestParam(required = false) String sort_dir,
             HttpServletRequest httpRequest) {
-        ScopeFilterUtil.enforceScopeFilter(httpRequest, scope_prefix);
+        // Ledgers are stored under the canonical lowercase scope: authorize and
+        // select rows with the same canonical prefix.
+        String canonicalPrefix = BudgetRepository.canonicalScope(scope_prefix);
+        ScopeFilterUtil.enforceBudgetScopeFilter(httpRequest, canonicalPrefix);
         SortSpec sortSpec = parseSortSpec(sort_by, sort_dir);
         // Cross-parameter constraint declared normatively in governance spec
         // v0.1.25.18 FILTER SEMANTICS. OpenAPI can't express
@@ -177,7 +180,7 @@ public class BudgetController {
         int effectiveLimit = Math.max(1, Math.min(limit, 100));
         String searchNorm = parseSearch(search);
         BudgetListFilters filters = new BudgetListFilters(
-            scope_prefix, unit, status, over_limit, has_debt, utilization_min, utilization_max, searchNorm,
+            canonicalPrefix, unit, status, over_limit, has_debt, utilization_min, utilization_max, searchNorm,
             ScopeFilterUtil.allowedScopes(httpRequest));
         List<BudgetLedger> ledgers;
         boolean crossTenant;
@@ -241,7 +244,7 @@ public class BudgetController {
     public ResponseEntity<BudgetLedger> lookup(
             @RequestParam String scope, @RequestParam UnitEnum unit,
             HttpServletRequest httpRequest) {
-        ScopeFilterUtil.enforceScopeFilter(httpRequest, scope);
+        ScopeFilterUtil.enforceBudgetScopeFilter(httpRequest, scope);
         BudgetLedger ledger = repository.getByExactScope(scope, unit);
         String tenant = (String) httpRequest.getAttribute("authenticated_tenant_id");
         if (tenant != null && !tenant.equals(ledger.getTenantId())) throw GovernanceException.budgetNotFound(scope);
@@ -289,7 +292,7 @@ public class BudgetController {
             @RequestParam(required = false) String tenant_id,
             @RequestParam String scope, @RequestParam UnitEnum unit,
             @Valid @RequestBody BudgetFundingRequest request, HttpServletRequest httpRequest) {
-        ScopeFilterUtil.enforceScopeFilter(httpRequest, scope);
+        ScopeFilterUtil.enforceBudgetScopeFilter(httpRequest, scope);
         if (request.getAmount().getUnit() != unit) {
             throw GovernanceException.unitMismatch(unit.name(), request.getAmount().getUnit().name());
         }

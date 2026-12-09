@@ -14,6 +14,12 @@ changes to request/response bodies or Lua-script semantics would require a
 minor bump. Additive fields (new optional response fields, new enum values,
 new optional request fields) are **not** considered breaking.
 
+## [0.1.25.60] — 2026-12-09
+
+- API key `scope_filter` checks on budget create, list, lookup and fund, and on balance queries, now compare filter entries with the lowercase canonical scope path, as governance spec 0.1.25.46 and the runtime (0.1.25.64) do. Previously admin matched the submitted scope before lowercasing it, so an uppercase entry such as `workspace:ENG` could authorize creating `tenant:acme/workspace:ENG`, which is stored as `tenant:acme/workspace:eng` — a path the same key is then denied on the runtime. Use lowercase `scope_filter` entries; an entry with uppercase letters now matches no budget scope on either plane. Policy `scope_pattern` checks are unchanged.
+- `scope_prefix` on `GET /v1/admin/budgets`, `GET /v1/balances` and the budget bulk-action filter now selects ledgers by the lowercase canonical prefix, so `tenant:acme/workspace:ENG` returns the stored `tenant:acme/workspace:eng` ledger instead of an empty page, and a bulk action matches the same rows as its list preview.
+- `scope_prefix` now matches the scope itself and its descendants only, as the governance spec defines. `tenant:acme/workspace:eng` no longer matches the sibling `tenant:acme/workspace:engineering`, so a bulk `RESET` or `CLOSE` on one workspace cannot reach another that shares its name as a string prefix. A partial segment such as `tenant:acme/workspace:en` now matches nothing; use the `search` filter for substring lookups. A prefix ending in `/` still matches everything below it.
+
 ## [0.1.25.59] — 2026-12-09
 
 - Admin no longer logs a Jedis `RESP3 protocol auto-negotiation` WARN each time it opens a Redis connection. The client now disables auto-negotiation; the wire protocol stays RESP2, so no commands or Lua scripts change. (#277)

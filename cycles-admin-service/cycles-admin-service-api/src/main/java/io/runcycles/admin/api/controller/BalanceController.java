@@ -31,7 +31,10 @@ public class BalanceController {
             @RequestParam(required = false) String cursor,
             HttpServletRequest httpRequest) {
         // Enforce tenant scoping: always use authenticated tenant, ignore user-supplied tenant_id
-        ScopeFilterUtil.enforceScopeFilter(httpRequest, scope_prefix);
+        // Ledgers are stored under the canonical lowercase scope: authorize and
+        // select rows with the same canonical prefix.
+        String canonicalPrefix = io.runcycles.admin.data.repository.BudgetRepository.canonicalScope(scope_prefix);
+        ScopeFilterUtil.enforceBudgetScopeFilter(httpRequest, canonicalPrefix);
         String effectiveTenantId = (String) httpRequest.getAttribute("authenticated_tenant_id");
         LOG.info("Balance query received: tenant_id={} requested_tenant_id_present={} scope_prefix={} unit={} limit={} cursor_present={} key_id={} request_id={} trace_id={}",
             safe(effectiveTenantId), tenant_id != null && !tenant_id.isBlank(), safe(scope_prefix), unit, limit,
@@ -42,7 +45,7 @@ public class BalanceController {
         int effectiveLimit = Math.max(1, Math.min(limit, 100));
         var page = PageSlice.from(
             repository.list(effectiveTenantId, new io.runcycles.admin.data.repository.BudgetListFilters(
-                scope_prefix, unit, BudgetStatus.ACTIVE, null, null, null, null, null,
+                canonicalPrefix, unit, BudgetStatus.ACTIVE, null, null, null, null, null,
                 ScopeFilterUtil.allowedScopes(httpRequest)), cursor, effectiveLimit + 1),
             effectiveLimit);
         var ledgers = page.items();

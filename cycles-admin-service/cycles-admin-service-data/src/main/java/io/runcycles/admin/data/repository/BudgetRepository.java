@@ -37,6 +37,18 @@ public class BudgetRepository {
      * Preserves the "level:value" structure but lowercases the values.
      */
     private static String normalizeScope(String scope) {
+        return canonicalScope(scope);
+    }
+
+    /**
+     * Returns the canonical (lowercase) form of a budget scope or scope prefix, the
+     * form ledgers are stored and matched under. Authorization, row selection and
+     * storage must all use this one rule. It deliberately keeps the JVM-default
+     * {@code toLowerCase()} that existing ledgers were written with and that the
+     * runtime's scope derivation uses; switching to a fixed locale would re-key
+     * existing ledgers in non-English locales and needs a coordinated migration.
+     */
+    public static String canonicalScope(String scope) {
         if (scope == null) return null;
         return scope.toLowerCase();
     }

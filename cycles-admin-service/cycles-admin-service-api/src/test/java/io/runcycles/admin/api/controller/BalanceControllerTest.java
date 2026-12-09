@@ -92,6 +92,28 @@ class BalanceControllerTest {
     }
 
     @Test
+    void queryBalances_mixedCasePrefix_selectsStoredLowercaseLedger() throws Exception {
+        when(apiKeyRepository.validate("restricted-key")).thenReturn(
+                ApiKeyValidationResponse.builder()
+                        .valid(true).tenantId("tenant-1").keyId("key_1")
+                        .permissions(List.of("balances:read"))
+                        .scopeFilter(List.of("workspace:eng"))
+                        .build());
+        BudgetLedger stored = BudgetLedger.builder()
+                .ledgerId("led-1").scope("tenant:acme/workspace:eng").unit(UnitEnum.USD_MICROCENTS)
+                .status(BudgetStatus.ACTIVE).build();
+        when(budgetRepository.list(eq("tenant-1"), any(), isNull(), eq(51))).thenReturn(List.of());
+
+        mockMvc.perform(get("/v1/balances")
+                        .header("X-Cycles-API-Key", "restricted-key")
+                        .param("scope_prefix", "Tenant:Acme/Workspace:ENG"))
+                .andExpect(status().isOk());
+
+        verify(budgetRepository).list(eq("tenant-1"), argThat(f ->
+                "tenant:acme/workspace:eng".equals(f.scopePrefix()) && f.matches(stored)), isNull(), eq(51));
+    }
+
+    @Test
     void queryBalances_usesAuthenticatedTenantId_ignoresUserSupplied() throws Exception {
         setupApiKeyAuth();
         when(budgetRepository.list(eq("tenant-1"), argThat(f -> f.status() == BudgetStatus.ACTIVE), isNull(), eq(51)))

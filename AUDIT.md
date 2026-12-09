@@ -1,5 +1,27 @@
 # Complete Budget Governance v0.1.25.57 — Admin Server Audit
 
+## 2026-12-09 — Budget scope_filter checks use the canonical scope (0.1.25.60)
+
+**Problem.** `BudgetRepository` lowercases every budget scope before storing or looking it up, and the runtime spec (cycles-protocol-v0 0.1.25.17) compares `scope_filter` entries case-sensitively with the lowercase canonical path. Admin's `ScopeFilterUtil.enforceScopeFilter` ran on the scope as submitted. A key with `scope_filter=["workspace:ENG"]` could therefore create `tenant:acme/workspace:ENG` (stored as `workspace:eng`), then find the ledger unreachable on the runtime, where the same entry matches nothing. Codex surfaced this while reviewing the docs catch-up (cycles-docs #1087).
+
+**Fix.** New public `BudgetRepository.canonicalScope` is the single lowercasing rule; the repository's own normalization delegates to it. New `ScopeFilterUtil.enforceBudgetScopeFilter` matches the canonical scope. It replaces `enforceScopeFilter` at the five budget-scope call sites: `createBudget`, `listBudgets` (`scope_prefix`), `lookupBudget`, `fundBudget` and `BalanceController` (`scope_prefix`).
+
+Row selection uses the same canonical prefix:
+- The two list endpoints pass it to `BudgetListFilters`, whose `startsWith` compares against stored lowercase scopes. Before this change, a mixed-case prefix passed authorization but returned an empty page.
+- `BudgetListFilters.fromBulkFilter` canonicalizes the bulk `scope_prefix` too. The governance spec requires the bulk-action filter and the `listBudgets` preview to select the same rows; without this, a mixed-case prefix previewed rows that bulk then missed, and `expected_count` produced `409 COUNT_MISMATCH`.
+
+- `BudgetListFilters.matches` now stops at a `/` segment boundary (`matchesScopePrefix`: exact scope or `prefix + "/"`; a prefix already ending in `/` keeps plain `startsWith`). The governance spec defines `scope_prefix` as "the scope itself and all descendants" for both listBudgets and bulk-action. The raw `startsWith` predates this change, but codex flagged it in review because a bulk `RESET` on `workspace:eng` also hit `workspace:engineering`, and the list preview's `expected_count` confirmed the wrong set.
+
+The list predicate (`allowedScopes`) already runs on stored scopes and is unchanged. `updateBudget`, `freezeBudget` and `unfreezeBudget` are AdminKeyAuth-only and carry no scope filter. Policy `scope_pattern` checks keep exact matching, because `PolicyRepository` stores patterns as submitted.
+
+**Locale (not changed here).** `canonicalScope` keeps the JVM-default `toLowerCase()`. Existing ledgers were keyed with it, and cycles-server's `ScopeDerivationService` uses it, so within one deployment, authorization, storage and runtime derivation agree. A fixed `Locale.ROOT` was tried in review and reverted: in a Turkish-locale JVM it would re-key `workspace:INFRA` from `workspace:ınfra` to `workspace:infra`, splitting existing balances across two ledgers. Moving both planes to a fixed locale needs a coordinated release and a ledger migration.
+
+**Verification.**
+- `ScopeFilterUtilTest`: an uppercase entry denies an uppercase submission; a lowercase entry permits a mixed-case submission; authorization matches the stored canonical form; a null scope is skipped.
+- `BudgetControllerTest` and `BalanceControllerTest`: a mixed-case `scope_prefix` reaches the repository as the canonical prefix and matches the stored ledger; an uppercase filter entry is denied on list.
+- `BudgetListFiltersBranchTest`: the bulk filter's prefix is canonicalized; prefix matching covers self, descendants, a sibling sharing a string prefix (excluded), a trailing-`/` prefix, the empty prefix and a null scope.
+- `mvn verify`, with the Testcontainers integration tests excluded (no local Docker; CI runs them) and the contract spec pinned to governance `origin/main`: 1020 API, 672 data and 208 model tests pass. JaCoCo instruction coverage from freshly generated reports: api 95.94%, data 98.26%, model 96.65% (gate 95%).
+
 ## 2026-12-09 — Release preparation for 0.1.25.59
 
 The Maven revision and production Compose images are aligned at 0.1.25.59. The release carries #277 (RESP3 warning, below) and no other code change. The full-stack production Compose file now runs runtime 0.1.25.64, which enforces API key `scope_filter` (0.1.25.63) and honours budget-level `commit_overage_policy` (0.1.25.64), and events worker 0.1.25.34, which carries the same RESP3 fix.
