@@ -29,6 +29,20 @@ public final class ScopeFilterUtil {
         if (!allowedScopes(request).test(scope)) throw GovernanceException.scopeFilterDenied(scope);
     }
 
+    /**
+     * Validates a budget scope (or budget scope prefix) against the API key's
+     * scope_filter. Budget ledgers are stored under the lowercase canonical path,
+     * and the governance and runtime specs compare scope_filter entries
+     * case-sensitively with that canonical path. The submitted scope is therefore
+     * lowercased with the same rule storage uses before matching, so an uppercase entry never authorizes a budget
+     * whose stored scope it would not match, and admin agrees with the runtime.
+     *
+     * @throws GovernanceException with FORBIDDEN if scope does not match any filter entry
+     */
+    public static void enforceBudgetScopeFilter(HttpServletRequest request, String scope) {
+        enforceScopeFilter(request, io.runcycles.admin.data.repository.BudgetRepository.canonicalScope(scope));
+    }
+
     @SuppressWarnings("unchecked")
     public static java.util.function.Predicate<String> allowedScopes(HttpServletRequest request) {
         Object attr = request.getAttribute("authenticated_scope_filter");

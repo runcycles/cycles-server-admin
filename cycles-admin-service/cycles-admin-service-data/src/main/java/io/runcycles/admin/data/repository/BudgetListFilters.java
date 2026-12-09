@@ -54,8 +54,9 @@ public record BudgetListFilters(
      * the operator preview → bulk workflow.
      */
     public static BudgetListFilters fromBulkFilter(BudgetBulkFilter bulk) {
+        // Same canonical prefix as listBudgets, so preview and bulk select the same rows.
         return new BudgetListFilters(
-                bulk.getScopePrefix(), bulk.getUnit(), bulk.getStatus(),
+                BudgetRepository.canonicalScope(bulk.getScopePrefix()), bulk.getUnit(), bulk.getStatus(),
                 bulk.getOverLimit(), bulk.getHasDebt(),
                 bulk.getUtilizationMin(), bulk.getUtilizationMax(),
                 bulk.getSearch());
@@ -71,9 +72,23 @@ public record BudgetListFilters(
         this(scopePrefix, unit, status, overLimit, hasDebt, utilizationMin, utilizationMax, null);
     }
 
+    /**
+     * Governance spec: {@code scope_prefix} "matches the scope itself and all
+     * descendants" (listBudgets and bulk-action alike). Matching therefore stops at
+     * a {@code /} segment boundary: {@code tenant:acme/workspace:eng} matches itself
+     * and {@code tenant:acme/workspace:eng/agent:a}, but not the sibling
+     * {@code tenant:acme/workspace:engineering}. A prefix that already ends in
+     * {@code /} matches the descendants after it.
+     */
+    static boolean matchesScopePrefix(String scope, String prefix) {
+        if (scope == null) return false;
+        if (prefix.isEmpty() || prefix.endsWith("/")) return scope.startsWith(prefix);
+        return scope.equals(prefix) || scope.startsWith(prefix + "/");
+    }
+
     public boolean matches(BudgetLedger ledger) {
         if (allowedScopes != null && !allowedScopes.test(ledger.getScope())) return false;
-        if (scopePrefix != null && !ledger.getScope().startsWith(scopePrefix)) return false;
+        if (scopePrefix != null && !matchesScopePrefix(ledger.getScope(), scopePrefix)) return false;
         if (unit != null && ledger.getUnit() != unit) return false;
         if (status != null && ledger.getStatus() != status) return false;
         if (overLimit != null) {

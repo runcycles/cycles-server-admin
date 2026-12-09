@@ -307,6 +307,46 @@ class BudgetControllerTest {
     }
 
     @Test
+    void listBudgets_mixedCasePrefix_selectsStoredLowercaseLedger() throws Exception {
+        when(apiKeyRepository.validate("restricted-key")).thenReturn(
+                ApiKeyValidationResponse.builder()
+                        .valid(true).tenantId("tenant-1").keyId("key_1")
+                        .permissions(List.of("budgets:read", "budgets:write", "balances:read"))
+                        .scopeFilter(List.of("workspace:eng"))
+                        .build());
+        BudgetLedger stored = BudgetLedger.builder()
+                .ledgerId("led-1").scope("tenant:acme/workspace:eng").unit(UnitEnum.USD_MICROCENTS)
+                .status(BudgetStatus.ACTIVE).build();
+        when(budgetRepository.list(eq("tenant-1"), any(BudgetListFilters.class), any(), anyInt(), any())).thenReturn(List.of());
+
+        mockMvc.perform(get("/v1/admin/budgets")
+                        .header("X-Cycles-API-Key", "restricted-key")
+                        .param("scope_prefix", "Tenant:Acme/Workspace:ENG"))
+                .andExpect(status().isOk());
+
+        ArgumentCaptor<BudgetListFilters> filters = ArgumentCaptor.forClass(BudgetListFilters.class);
+        verify(budgetRepository).list(eq("tenant-1"), filters.capture(), any(), anyInt(), any());
+        org.assertj.core.api.Assertions.assertThat(filters.getValue().scopePrefix())
+                .isEqualTo("tenant:acme/workspace:eng");
+        org.assertj.core.api.Assertions.assertThat(filters.getValue().matches(stored)).isTrue();
+    }
+
+    @Test
+    void listBudgets_uppercaseScopeFilterEntry_deniesPrefix() throws Exception {
+        when(apiKeyRepository.validate("restricted-key")).thenReturn(
+                ApiKeyValidationResponse.builder()
+                        .valid(true).tenantId("tenant-1").keyId("key_1")
+                        .permissions(List.of("budgets:read", "budgets:write", "balances:read"))
+                        .scopeFilter(List.of("workspace:ENG"))
+                        .build());
+
+        mockMvc.perform(get("/v1/admin/budgets")
+                        .header("X-Cycles-API-Key", "restricted-key")
+                        .param("scope_prefix", "tenant:acme/workspace:ENG"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
     void listBudgets_emptyResult_hasMoreFalseAndNoCursor() throws Exception {
         setupApiKeyAuth();
         when(budgetRepository.list(eq("tenant-1"), any(BudgetListFilters.class), any(), anyInt(), any())).thenReturn(List.of());

@@ -163,4 +163,44 @@ class ScopeFilterUtilTest {
                 .isInstanceOf(GovernanceException.class)
                 .hasFieldOrPropertyWithValue("httpStatus", 403);
     }
+
+    @Test
+    void enforceBudgetScopeFilter_uppercaseEntryDoesNotAuthorizeUppercaseSubmission() {
+        // Budgets are stored lowercase; spec compares entries with the canonical path.
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setAttribute("authenticated_scope_filter", List.of("workspace:ENG"));
+
+        assertThatThrownBy(() ->
+                ScopeFilterUtil.enforceBudgetScopeFilter(request, "tenant:acme/workspace:ENG"))
+                .isInstanceOf(GovernanceException.class)
+                .hasFieldOrPropertyWithValue("httpStatus", 403);
+    }
+
+    @Test
+    void enforceBudgetScopeFilter_lowercaseEntryAuthorizesMixedCaseSubmission() {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setAttribute("authenticated_scope_filter", List.of("workspace:eng"));
+        ScopeFilterUtil.enforceBudgetScopeFilter(request, "Tenant:Acme/Workspace:ENG");
+        // Should not throw: canonical path is tenant:acme/workspace:eng
+    }
+
+    @Test
+    void enforceBudgetScopeFilter_matchesTheScopeStorageUses() {
+        // Authorization must use the exact canonical form the ledger is stored under.
+        String submitted = "tenant:acme/workspace:Infra";
+        String stored = io.runcycles.admin.data.repository.BudgetRepository.canonicalScope(submitted);
+        String storedSegment = stored.substring(stored.indexOf("workspace:"));
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setAttribute("authenticated_scope_filter", List.of(storedSegment));
+        ScopeFilterUtil.enforceBudgetScopeFilter(request, submitted);
+        // Should not throw
+    }
+
+    @Test
+    void enforceBudgetScopeFilter_nullScope_skips() {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setAttribute("authenticated_scope_filter", List.of("workspace:eng"));
+        ScopeFilterUtil.enforceBudgetScopeFilter(request, null);
+        // Should not throw: list queries without a scope param
+    }
 }
