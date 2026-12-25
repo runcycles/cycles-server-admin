@@ -48,9 +48,10 @@ public class GovernanceException extends RuntimeException {
             "Unit mismatch: expected " + expected + " but got " + actual, 400);
     }
 
-    public static GovernanceException scopeFilterDenied(String scope) {
+    /** Does not name the refused scope: it can come from a stored record the caller may not see. */
+    public static GovernanceException scopeFilterDenied() {
         return new GovernanceException(ErrorCode.FORBIDDEN,
-            "API key scope_filter does not permit access to scope: " + scope, 403);
+            "API key scope_filter does not permit access to the requested scope", 403);
     }
     public static GovernanceException webhookNotFound(String id) {
         return new GovernanceException(ErrorCode.WEBHOOK_NOT_FOUND, "Webhook subscription not found: " + id, 404);

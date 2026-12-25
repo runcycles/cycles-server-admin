@@ -26,7 +26,7 @@ public final class ScopeFilterUtil {
         if (scope == null || scope.isBlank()) {
             return;
         }
-        if (!allowedScopes(request).test(scope)) throw GovernanceException.scopeFilterDenied(scope);
+        if (!allowedScopes(request).test(scope)) throw GovernanceException.scopeFilterDenied();
     }
 
     /**

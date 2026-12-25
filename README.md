@@ -507,7 +507,7 @@ When `POST /v1/reservations` is called, the governance layer executes:
 7. Execute Cycles reservation logic
 8. Log operation to audit trail
 
-**Commit governance** (`POST /v1/reservations/{id}/commit`): validates key and tenant as above, applies the overage policy resolved when the reservation was created (see [Commit Overage Policies](#commit-overage-policies)), and logs to audit trail.
+**Commit governance** (`POST /v1/reservations/{id}/commit`): validates the key and that the reservation belongs to its tenant (a `SUSPENDED` tenant can still commit existing reservations), applies the overage policy resolved when the reservation was created (see [Commit Overage Policies](#commit-overage-policies)), and logs to audit trail.
 
 **Balance governance** (`GET /v1/balances`): returns full ledger state including `debt`, `overdraft_limit`, and `is_over_limit`; scoped to the effective tenant; supports scope filtering via query params.
 

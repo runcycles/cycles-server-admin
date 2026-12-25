@@ -32,6 +32,16 @@ class ScopeFilterUtilTest {
             .isInstanceOf(GovernanceException.class);
     }
 
+    @Test
+    void deniedScopeIsNotNamedInTheError() {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setAttribute("authenticated_scope_filter", List.of("workspace:eng"));
+        assertThatThrownBy(() -> ScopeFilterUtil.enforceScopeFilter(request, "tenant:other/workspace:secret"))
+            .isInstanceOf(GovernanceException.class)
+            .hasMessageNotContaining("other")
+            .hasMessageNotContaining("secret");
+    }
+
     // --- matchesScope ---
 
     @Test

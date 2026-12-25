@@ -1,12 +1,14 @@
 # Complete Budget Governance v0.1.25.57 — Admin Server Audit
 
-## 2026-12-25 — Bare `*` scope_filter entries no longer match wildcard policy patterns
+## 2026-12-25 — Bare `*` scope_filter entries match nothing; scope_filter 403s no longer name the scope
 
-**Problem.** Governance spec 0.1.25.46 says a bare `*` in `ApiKey.scope_filter` matches nothing. `ScopeFilterUtil.matchesScope` compared it with each path segment, and a policy `scope_pattern` may end in a `*` segment. A key with `scope_filter=["*"]` could therefore create, update, list by pattern and see policies such as `tenant:acme/*` in its own tenant. Budget scopes cannot contain a `*` segment, so budget and balance checks were not affected. Codex found this while reviewing the contract pin update below.
+**Problem.** Governance spec 0.1.25.46 says a bare `*` in `ApiKey.scope_filter` matches nothing. `ScopeFilterUtil.matchesScope` compared it with each path segment, and a policy `scope_pattern` may end in a `*` segment. A key with `scope_filter=["*"]` could therefore create, update, list by pattern and see policies such as `tenant:acme/*` in its own tenant. Stored budget scopes cannot contain a `*` segment, so no budget or balance row was exposed, but a `scope_prefix` ending in `/*` also passed the check.
 
-**Fix.** `matchesScope` returns false for a bare `*`. Such a key now gets `403 FORBIDDEN` for these patterns. `kind:*` entries and exact entries are unchanged. The change ships with the next admin release.
+Separately, the scope_filter 403 message included the refused scope. `PATCH /v1/admin/policies/{policy_id}` checks the filter against the stored `scope_pattern` before it checks ownership, so a filtered key that knew a policy ID could read another tenant's pattern from the error. The runtime spec (0.1.25.17, AUTH & TENANCY) forbids naming the refused scope. Codex found both while reviewing the contract pin update below.
 
-**Verification.** Two new `ScopeFilterUtilTest` cases fail without the fix and pass with it. The full unit and contract run passes (208 model, 672 data, 1022 API) with the 95% coverage gate met, and so do the integration tests.
+**Fix.** `matchesScope` returns false for a bare `*`. Such a key now gets `403 FORBIDDEN` for these patterns and prefixes. `kind:*` entries and exact entries are unchanged. The 403 message no longer contains the scope; the status and error code are unchanged. Both changes ship with the next admin release.
+
+**Verification.** Three new `ScopeFilterUtilTest` cases fail without the fixes and pass with them. The full unit and contract run passes (208 model, 672 data, 1023 API) with the 95% coverage gate met, and so do the integration tests.
 
 ## 2026-12-25 — Contract pin advanced to governance spec 0.1.25.48
 
