@@ -23,7 +23,23 @@ class ScopeFilterUtilTest {
         assertThat(allowed.test("tenant:t/workspace:sales")).isFalse();
     }
 
+    @Test
+    void bareStarEntryDoesNotAuthorizePolicyPatternEndingInStar() {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setAttribute("authenticated_scope_filter", List.of("*"));
+        assertThat(ScopeFilterUtil.allowedScopes(request).test("tenant:acme/*")).isFalse();
+        assertThatThrownBy(() -> ScopeFilterUtil.enforceScopeFilter(request, "tenant:acme/*"))
+            .isInstanceOf(GovernanceException.class);
+    }
+
     // --- matchesScope ---
+
+    @Test
+    void matchesScope_bareStarNeverMatchesTerminalStarSegment() {
+        assertThat(ScopeFilterUtil.matchesScope("tenant:acme/*", "*")).isFalse();
+        assertThat(ScopeFilterUtil.matchesScope("tenant:acme/*", "tenant:acme")).isTrue();
+        assertThat(ScopeFilterUtil.matchesScope("tenant:acme/agent:*", "agent:*")).isTrue();
+    }
 
     @Test
     void matchesScope_exactSegmentMatch() {

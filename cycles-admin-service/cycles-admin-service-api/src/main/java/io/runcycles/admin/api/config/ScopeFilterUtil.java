@@ -58,8 +58,12 @@ public final class ScopeFilterUtil {
      * Scope paths look like "tenant:acme/workspace:eng/agent:bot1".
      * Filter "workspace:eng" matches if the scope contains that exact segment.
      * Filter "agent:*" matches if the scope contains any segment starting with "agent:".
+     * A bare "*" filter matches nothing.
      */
     static boolean matchesScope(String scopePath, String filter) {
+        // Governance spec 0.1.25.46: a bare "*" matches nothing. Without this check it
+        // would equal the terminal "*" segment of a policy pattern such as "tenant:acme/*".
+        if ("*".equals(filter)) return false;
         String[] segments = scopePath.split("/");
         // Wildcard filters must be "key:*" format (e.g. "agent:*"), not bare "*"
         if (filter.endsWith(":*") && filter.length() > 2) {
