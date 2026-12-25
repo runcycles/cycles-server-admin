@@ -1,5 +1,28 @@
 # Complete Budget Governance v0.1.25.57 — Admin Server Audit
 
+## 2026-12-25 — Bare `*` scope_filter entries match nothing; scope_filter 403s no longer name the scope
+
+**Problem.** Governance spec 0.1.25.46 says a bare `*` in `ApiKey.scope_filter` matches nothing. `ScopeFilterUtil.matchesScope` compared it with each path segment, and a policy `scope_pattern` may end in a `*` segment. A key with `scope_filter=["*"]` could therefore create, update, list by pattern and see policies such as `tenant:acme/*` in its own tenant. Stored budget scopes cannot contain a `*` segment, so no budget or balance row was exposed, but a `scope_prefix` ending in `/*` also passed the check.
+
+Separately, the scope_filter 403 message included the refused scope. `PATCH /v1/admin/policies/{policy_id}` checks the filter against the stored `scope_pattern` before it checks ownership, so a filtered key that knew a policy ID could read another tenant's pattern from the error. The runtime spec (0.1.25.17, AUTH & TENANCY) forbids naming the refused scope. Codex found both while reviewing the contract pin update below.
+
+**Fix.** `matchesScope` returns false for a bare `*`. Such a key now gets `403 FORBIDDEN` for these patterns and prefixes. `kind:*` entries and exact entries are unchanged. The 403 message no longer contains the scope; the status and error code are unchanged. Both changes ship with the next admin release.
+
+**Verification.** Three new `ScopeFilterUtilTest` cases fail without the fixes and pass with them. The full unit and contract run passes (208 model, 672 data, 1023 API) with the 95% coverage gate met, and so do the integration tests.
+
+## 2026-12-25 — Contract pin advanced to governance spec 0.1.25.48
+
+**Problem.** Nightly Contract Drift had failed every night since 2026-12-08. `ContractSpecLoader.SPEC_REVISION` pinned governance spec 0.1.25.45 (`8cefecf`), while `cycles-protocol/main` had moved to 0.1.25.48 (`3f01249`). The job is designed to fail until the new revision is reviewed.
+
+**Review.** A structural comparison of the two YAML files that ignores `description` and `summary` text finds one difference, `info.version`. No path, schema, enum or constraint changed. The three revisions clarify prose:
+- 0.1.25.46, `ApiKey.scope_filter` matching: 0.1.25.60 (below) aligned budget scopes with the rule. The one remaining gap, a bare `*` entry against a wildcard policy pattern, is fixed in the entry above.
+- 0.1.25.47, `FROZEN` does not block settling existing reservations: this is runtime behavior. Admin blocks funding on a frozen ledger, as the spec requires.
+- 0.1.25.48, `commit_overage_policy` resolution: also runtime behavior. Admin stores `Policy.commit_overage_policy`, which the v0.1.25 runtime does not apply.
+
+**Fix.** The pin now names `3f01249`. README statements that contradicted these revisions are corrected: ledger status, budget-level overage inheritance, overage resolution order, the policy-level override and the commit governance summary. `docs/contract-testing.md` now refers to `SPEC_REVISION` instead of repeating a commit hash, which had gone stale. The pin update itself changes no production code or wire behavior.
+
+**Verification.** The drift comparison passes against the new pin. Unit and contract tests pass (208 model, 672 data, 1020 API) with the 95% coverage gate met, and so do the Testcontainers integration tests (60 data, 16 API). Locally the API tests read the same `3f01249` YAML through `-Dcontract.spec.url`, because the local JDK did not trust the certificate chain for `raw.githubusercontent.com`; CI fetches it from the pinned URL.
+
 ## 2026-12-09 — Budget scope_filter checks use the canonical scope (0.1.25.60)
 
 **Problem.** `BudgetRepository` lowercases every budget scope before storing or looking it up, and the runtime spec (cycles-protocol-v0 0.1.25.17) compares `scope_filter` entries case-sensitively with the lowercase canonical path. Admin's `ScopeFilterUtil.enforceScopeFilter` ran on the scope as submitted. A key with `scope_filter=["workspace:ENG"]` could therefore create `tenant:acme/workspace:ENG` (stored as `workspace:eng`), then find the ledger unreachable on the runtime, where the same entry matches nothing. Codex surfaced this while reviewing the docs catch-up (cycles-docs #1087).
@@ -236,9 +259,9 @@ The existing unit, integration, 95% coverage, and container scan gates remain
 enabled; the consolidated PR must pass them before merging.
 
 **Spec:**
-[`cycles-governance-admin-v0.1.25.yaml`](https://github.com/runcycles/cycles-protocol/blob/402307a88906e9fd090159e5ccf2d0036e6aec83/cycles-governance-admin-v0.1.25.yaml)
-(OpenAPI 3.1.0, info.version `0.1.25.42`; adds CASCADE SEMANTICS — Rule 1 `POST
-/admin/tenants/{id}` PATCH→CLOSED cascades owned budgets (→CLOSED), webhook
+[`cycles-governance-admin-v0.1.25.yaml`](https://github.com/runcycles/cycles-protocol/blob/3f01249a46a4ad8fce7949d20603ccf38a2b2f51/cycles-governance-admin-v0.1.25.yaml)
+(OpenAPI 3.1.0, info.version `0.1.25.48`; adds CASCADE SEMANTICS — Rule 1 `PATCH
+/v1/admin/tenants/{tenant_id}` to CLOSED cascades owned budgets (→CLOSED), webhook
 subscriptions (→DISABLED), and API keys (→REVOKED) under a shared correlation_id
 — Rule 1 permits **Mode A (atomic)** or **Mode B
 (flip-first-with-guarded-cascade)** as of v0.1.25.31, and Rule 2 rejects any
@@ -273,7 +296,9 @@ selection-completeness + best-effort enqueue (all-or-narrow) and documents
 the `/test` synthetic-ping exception — .40 and .41 both implemented here in
 0.1.25.51; v0.1.25.42 aligns policy write requests with the existing
 non-negative `Policy.priority` response invariant — implemented here in
-0.1.25.55) in
+0.1.25.55; v0.1.25.43 through .48 clarify existing behavior in prose: funding
+idempotency and replay, retryable write conflicts, `allowed_url_patterns` and
+`scope_filter` matching, `FROZEN` settlement, and commit overage resolution) in
 [cycles-protocol](https://github.com/runcycles/cycles-protocol)
 
 **Server:** Spring Boot 3.5.16 / Java 21 / Jedis 7.5.2 · commons-lang3 3.18.0
