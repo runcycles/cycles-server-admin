@@ -27,7 +27,7 @@ import java.time.Instant;
  */
 public final class ContractSpecLoader {
 
-    public static final String SPEC_REVISION = "8cefecf5e8a0ae7b18da7ccb508c22554a011291";
+    public static final String SPEC_REVISION = "3f01249a46a4ad8fce7949d20603ccf38a2b2f51";
     public static final String DEFAULT_SPEC_URL =
             "https://raw.githubusercontent.com/runcycles/cycles-protocol/" + SPEC_REVISION
                 + "/cycles-governance-admin-v0.1.25.yaml";

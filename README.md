@@ -6,7 +6,7 @@
 
 **Administrative API for managing tenants, budgets, API keys, and policies in a Cycles deployment.** Configures the AI agent budget and action enforcement that the [Cycles Server](https://github.com/runcycles/cycles-server) applies at runtime.
 
-Multi-tenant by default, with four integrated planes: tenant lifecycle and budget ledgers, API key authentication and permission enforcement, runtime reservation control, and event/webhook delivery for observability. Aligned with [Cycles Protocol v0.1.25.44](https://github.com/runcycles/cycles-protocol/blob/27d27394a602e2d8c61b997e81e40dae5e2f1418/cycles-governance-admin-v0.1.25.yaml) (v0.1.25.35–.37 added the four cascade EventTypes + `EventDataTenantCascade` payload schema, the `admin_on_behalf_of` actor type, and `TENANT_CLOSED` in the reservation-denied reason-code documentation; v0.1.25.38 added the tenant self-service webhook `event_categories` boundary; v0.1.25.39 relaxed the webhook schema to permit **category-only** subscriptions, ratifying the behavior this server already shipped in 0.1.25.50; v0.1.25.40 added the **admin-plane webhook category boundary** (INVARIANT 2 — a tenant-owned subscription may not carry admin-only event types/categories); v0.1.25.41 added **replay all-or-narrow semantics** plus the **`/test` synthetic-ping exception**; and v0.1.25.42 aligns policy write requests with the existing non-negative priority invariant — all implemented or documentation-only here). Empty-both subscriptions remain rejected (create requires `event_types`; update requires at least one of `event_types`/`event_categories`).
+Multi-tenant by default, with four integrated planes: tenant lifecycle and budget ledgers, API key authentication and permission enforcement, runtime reservation control, and event/webhook delivery for observability. Aligned with [Cycles Protocol v0.1.25.48](https://github.com/runcycles/cycles-protocol/blob/3f01249a46a4ad8fce7949d20603ccf38a2b2f51/cycles-governance-admin-v0.1.25.yaml) (v0.1.25.35–.37 added the four cascade EventTypes + `EventDataTenantCascade` payload schema, the `admin_on_behalf_of` actor type, and `TENANT_CLOSED` in the reservation-denied reason-code documentation; v0.1.25.38 added the tenant self-service webhook `event_categories` boundary; v0.1.25.39 relaxed the webhook schema to permit **category-only** subscriptions, ratifying the behavior this server already shipped in 0.1.25.50; v0.1.25.40 added the **admin-plane webhook category boundary** (INVARIANT 2 — a tenant-owned subscription may not carry admin-only event types/categories); v0.1.25.41 added **replay all-or-narrow semantics** plus the **`/test` synthetic-ping exception**; and v0.1.25.42 aligns policy write requests with the existing non-negative priority invariant — all implemented or documentation-only here). Empty-both subscriptions remain rejected (create requires `event_types`; update requires at least one of `event_types`/`event_categories`).
 
 ## Documentation
 
@@ -373,13 +373,13 @@ A budget ledger tracks finances for a specific `(scope, unit)` pair. Each ledger
 | `debt` | Overdraft amount from `ALLOW_WITH_OVERDRAFT` commits |
 | `overdraft_limit` | Maximum allowed debt (0 = no overdraft) |
 | `is_over_limit` | `true` when `debt > overdraft_limit` |
-| `commit_overage_policy` | Per-ledger overage policy override; inherits from tenant if unset |
+| `commit_overage_policy` | Per-ledger overage policy override. If unset, inherits from the nearest ancestor scope's budget (same unit) that sets one, then from the tenant default |
 
 **Supported units:** `USD_MICROCENTS`, `TOKENS`, `CREDITS`, `RISK_POINTS`
 
 **Amount values** are `int64` integers (not floating-point). All `Amount` objects carry an explicit `unit` field to prevent mismatches.
 
-**Ledger status:** `ACTIVE` (normal operations) | `FROZEN` (no new reservations, commits, or funding; property updates still allowed) | `CLOSED` (archived)
+**Ledger status:** `ACTIVE` (normal operations) | `FROZEN` (no new reservations, direct debit events, or funding; existing reservations can still be committed, released and extended, and property updates are still allowed) | `CLOSED` (archived)
 
 **Budget periods:** Ledgers support optional `period_start` / `period_end` with a rollover policy:
 
@@ -425,7 +425,7 @@ Controls behavior when actual spend exceeds the reserved amount:
 | `ALLOW_IF_AVAILABLE` | Charge delta from remaining budget if available |
 | `ALLOW_WITH_OVERDRAFT` | Create debt up to `overdraft_limit` if budget exhausted |
 
-Policy resolution order (highest priority wins): **Reservation** > **Policy** > **Budget Ledger** > **Tenant default**
+Resolution order (first one set wins): **Reservation or event request** > **Budget ledger** (the deepest scope's budget, in the request's unit, that sets one) > **Tenant default** > `ALLOW_IF_AVAILABLE`. The policy is resolved once, when the reservation or event is created. `commit_overage_policy` on a governance policy is stored but not applied by the v0.1.25 runtime.
 
 ### Policies
 
@@ -443,7 +443,7 @@ Policies support:
 - **Effective date windows** — `effective_from` / `effective_until` for time-bounded policies (trials, temporary restrictions)
 - **Rate limits** — `max_reservations_per_minute`, `max_commits_per_minute`
 - **TTL overrides** — `default_ttl_ms`, `max_ttl_ms`, `max_extensions` per matching scope
-- **Commit overage policy override** — overrides both tenant and budget ledger defaults
+- **Commit overage policy** — stored, but not applied by the v0.1.25 runtime (see [Commit Overage Policies](#commit-overage-policies))
 
 ### Caps (Soft-Landing Constraints)
 
