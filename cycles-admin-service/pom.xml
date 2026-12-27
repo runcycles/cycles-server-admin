@@ -4,7 +4,7 @@
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
-        <version>4.0.8</version>
+        <version>4.0.11</version>
     </parent>
     <groupId>io.runcycles</groupId>
     <artifactId>cycles-admin-service</artifactId>
@@ -22,10 +22,9 @@
         <java.version>21</java.version>
         <maven.compiler.source>21</maven.compiler.source>
         <maven.compiler.target>21</maven.compiler.target>
-        <!-- Patched dependency lines shared with the protocol and events services. -->
-        <tomcat.version>11.0.27</tomcat.version>
-        <jackson-2-bom.version>2.21.7</jackson-2-bom.version>
-        <jackson-bom.version>3.1.7</jackson-bom.version>
+        <!-- Boot 4.0.11 manages Spring 7.0.12, Tomcat 11.0.30, and the
+             Jackson 2.21.9 / 3.1.9 BOMs. Do not pin these below Boot's
+             versions; the earlier pins went stale. -->
     </properties>
     <dependencyManagement>
         <dependencies>
