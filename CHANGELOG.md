@@ -20,7 +20,7 @@ new optional request fields) are **not** considered breaking.
 - **Upgrade notes for filtered keys:**
   - Events without a scope, including all `tenant.*` events, are no longer returned. Use a key with an empty `scope_filter` to read them.
   - Event scopes are compared in lowercase, so a filter entry with uppercase letters matches no event.
-  - A query that scans 5,000 events without filling the page returns `400 LIMIT_EXCEEDED`, as it already does for a selective `event_type`. A filtered key can reach this in a busy tenant; narrow `from`/`to`, or query by `correlation_id`.
+  - Omitted events count towards the existing scan limits. A query without `correlation_id` that has to check more than 5,000 events to fill a page returns `400 LIMIT_EXCEEDED`, as a selective `event_type` already does. If a filtered key reaches this in a busy tenant, use a smaller `limit` or a narrower `from`/`to`.
 - Tenant webhook subscriptions are unchanged: a filtered key with `webhooks:write` can still subscribe to its whole tenant's events.
 
 ## [0.1.25.61] — 2026-12-28

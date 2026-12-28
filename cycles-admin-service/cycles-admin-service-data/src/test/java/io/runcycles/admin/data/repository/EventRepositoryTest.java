@@ -1197,9 +1197,9 @@ class EventRepositoryTest {
         when(jedis.zrevrangeByScore(eq("events:t"), anyDouble(), anyDouble(), eq(0), anyInt()))
             .thenReturn(List.copyOf(scopes.keySet()));
 
-        // Hidden events come first, so a page of 2 fills only if they are skipped before the limit.
+        // Hidden events come first and in between, so a page fills only if they are skipped before the limit.
         assertThat(repository.listTenantVisible("t", null, null, "tenant:t", null, null, null, null, 2, ENG_ONLY))
-            .extracting(Event::getEventId).containsExactly("5-stored-uppercase", "6-permitted");
+            .extracting(Event::getEventId).containsExactly("7-stored-uppercase", "5-permitted");
         assertThat(repository.listTenantVisible("t", null, null, null, null, null, null, null, 10, scope -> true))
             .extracting(Event::getEventId).containsExactlyElementsOf(scopes.keySet());
         assertThat(repository.listTenantVisible("t", null, null, null, null, null, null, null, 10, scope -> false))
@@ -1211,13 +1211,12 @@ class EventRepositoryTest {
         Map<String, String> scopes = scopedEvents();
         when(jedis.smembers("events:correlation:batch")).thenReturn(scopes.keySet());
 
-        // Correlation results are newest first; these events share a timestamp, so IDs sort descending.
         assertThat(repository.listTenantVisible("t", null, null, null, "batch", null, null, null, 1, ENG_ONLY))
-            .extracting(Event::getEventId).containsExactly("6-permitted");
-        assertThat(repository.listTenantVisible("t", null, null, null, "batch", null, null, "6-permitted", 10, ENG_ONLY))
-            .extracting(Event::getEventId).containsExactly("5-stored-uppercase");
+            .extracting(Event::getEventId).containsExactly("7-stored-uppercase");
+        assertThat(repository.listTenantVisible("t", null, null, null, "batch", null, null, "7-stored-uppercase", 1,
+            ENG_ONLY)).extracting(Event::getEventId).containsExactly("5-permitted");
         assertThat(repository.listTenantVisible("t", null, null, null, "batch", null, null, null, 10, scope -> true))
-            .hasSize(scopes.size());
+            .extracting(Event::getEventId).containsExactlyElementsOf(scopes.keySet());
     }
 
     @Test
@@ -1229,15 +1228,18 @@ class EventRepositoryTest {
     private static final java.util.function.Predicate<String> ENG_ONLY =
         scope -> scope != null && List.of(scope.split("/")).contains("workspace:eng");
 
-    /** Stores one event per scope and returns them in listing order, hidden scopes first. */
+    /**
+     * Stores one event per scope and returns them in listing order, with hidden ones before and between
+     * the permitted ones. They share a timestamp, so correlation queries sort them by descending ID.
+     */
     private Map<String, String> scopedEvents() throws Exception {
         Map<String, String> scopes = new LinkedHashMap<>();
-        scopes.put("1-no-scope", null);
-        scopes.put("2-blank", " ");
-        scopes.put("3-tenant", "tenant:t");
+        scopes.put("9-no-scope", null);
+        scopes.put("8-blank", " ");
+        scopes.put("7-stored-uppercase", "tenant:t/workspace:ENG");
+        scopes.put("6-tenant", "tenant:t");
+        scopes.put("5-permitted", "tenant:t/workspace:eng/agent:bot");
         scopes.put("4-sibling", "tenant:t/workspace:engineering");
-        scopes.put("5-stored-uppercase", "tenant:t/workspace:ENG");
-        scopes.put("6-permitted", "tenant:t/workspace:eng/agent:bot");
         for (var entry : scopes.entrySet()) {
             String json = objectMapper.writeValueAsString(Event.builder().eventId(entry.getKey()).tenantId("t")
                 .eventType(EventType.BUDGET_CREATED).category(EventCategory.BUDGET).scope(entry.getValue())

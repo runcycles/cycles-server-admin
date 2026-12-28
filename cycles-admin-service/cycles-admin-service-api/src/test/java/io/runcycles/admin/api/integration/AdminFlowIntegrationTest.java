@@ -458,11 +458,13 @@ class AdminFlowIntegrationTest extends BaseIntegrationTest {
             var response = restTemplate.exchange(baseUrl() + "/v1/events?" + query + cursor, HttpMethod.GET,
                 new HttpEntity<>(headers), Map.class);
             assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+            Object last = null;
             for (Object event : (List<?>) response.getBody().get("events")) {
                 scopes.add(((Map<?, ?>) event).get("scope"));
+                last = ((Map<?, ?>) event).get("event_id");
             }
             Object next = response.getBody().get("next_cursor");
-            assertThat(next != null).isEqualTo(response.getBody().get("has_more"));
+            assertThat(next).isEqualTo(Boolean.TRUE.equals(response.getBody().get("has_more")) ? last : null);
             cursor = next == null ? null : "&cursor=" + next;
         } while (cursor != null);
         return scopes;
