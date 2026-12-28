@@ -1,5 +1,9 @@
 # Complete Budget Governance v0.1.25.57 — Admin Server Audit
 
+## 2026-12-28 — Release preparation for 0.1.25.61
+
+The Maven revision and production Compose images are aligned at 0.1.25.61. The release carries #282 (the two `scope_filter` fixes and the governance spec 0.1.25.48 contract pin, below) and #284 (Spring Boot 4.0.11, below), and no other runtime change. The full-stack production Compose file now runs runtime 0.1.25.65 and events worker 0.1.25.35, which carry the same Spring Boot update.
+
 ## 2026-12-27 — Spring Boot 4.0.11 security update (no version bump)
 
 **Problem.** The `tomcat.version` override held Tomcat at 11.0.27, covered by GHSA-hjgg-fgrg-v37h (critical, CVE-2026-118028, `RewriteValve`). Dependabot did not report it. This service does not use `RewriteValve`, so no exposure was found. The Boot advisory fixed in the same line (GHSA-qrf8-rpgm-gx6r) does not apply here, because the service has no Spring Security dependency.

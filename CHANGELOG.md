@@ -14,6 +14,14 @@ changes to request/response bodies or Lua-script semantics would require a
 minor bump. Additive fields (new optional response fields, new enum values,
 new optional request fields) are **not** considered breaking.
 
+## [0.1.25.61] — 2026-12-28
+
+- **Security: a bare `*` in an API key's `scope_filter` now matches nothing**, as governance spec 0.1.25.46 defines. Previously it matched a policy `scope_pattern` that ends in a `*` segment, so a key with `scope_filter: ["*"]` could create, update and list policies such as `tenant:acme/*` in its own tenant. (#282)
+- **Security: `scope_filter` 403 responses no longer name the refused scope.** `PATCH /v1/admin/policies/{policy_id}` checks the filter before ownership, so a filtered key that knew a policy ID could read another tenant's `scope_pattern` from the error message. The status and the `FORBIDDEN` error code are unchanged. (#282)
+- **Upgrade note:** keys that rely on a bare `*` now receive 403 for those policies, and list responses omit them. Use `kind:*` entries such as `workspace:*`, or an empty `scope_filter` for a key that needs its whole tenant.
+- **Security:** Spring Boot 4.0.8 → 4.0.11, with Tomcat 11.0.27 → 11.0.30. This picks up the fix for CVE-2026-118028 (Tomcat `RewriteValve`), which admin does not use. No API or configuration change. (#284)
+- Updated the full-stack production Compose file to runtime `cycles-server` 0.1.25.65 and events worker 0.1.25.35, which carry the same Spring Boot update.
+
 ## [0.1.25.60] — 2026-12-09
 
 - API key `scope_filter` checks on budget create, list, lookup and fund, and on balance queries, now compare filter entries with the lowercase canonical scope path, as governance spec 0.1.25.46 and the runtime (0.1.25.64) do. Previously admin matched the submitted scope before lowercasing it, so an uppercase entry such as `workspace:ENG` could authorize creating `tenant:acme/workspace:ENG`, which is stored as `tenant:acme/workspace:eng` — a path the same key is then denied on the runtime. Use lowercase `scope_filter` entries; an entry with uppercase letters now matches no budget scope on either plane. Policy `scope_pattern` checks are unchanged.
