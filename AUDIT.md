@@ -1,5 +1,11 @@
 # Complete Budget Governance v0.1.25.57 — Admin Server Audit
 
+## 2026-12-27 — Spring Boot 4.0.11 security update (no version bump)
+
+**Problem.** The `tomcat.version` override held Tomcat at 11.0.27, covered by GHSA-hjgg-fgrg-v37h (critical, CVE-2026-118028, `RewriteValve`). Dependabot did not report it. This service does not use `RewriteValve`, so no exposure was found. The Boot advisory fixed in the same line (GHSA-qrf8-rpgm-gx6r) does not apply here, because the service has no Spring Security dependency.
+
+**Change.** The parent moves from Boot 4.0.8 to 4.0.11, which manages Spring Framework 7.0.12, Tomcat 11.0.30 and the Jackson 2.21.9 / 3.1.9 BOMs. The `tomcat.version`, `jackson-2-bom.version` and `jackson-bom.version` overrides are removed because they would now hold those libraries below Boot's versions. No application code or YAML contract changes. This matches cycles-server #317.
+
 ## 2026-12-25 — Bare `*` scope_filter entries match nothing; scope_filter 403s no longer name the scope
 
 **Problem.** Governance spec 0.1.25.46 says a bare `*` in `ApiKey.scope_filter` matches nothing. `ScopeFilterUtil.matchesScope` compared it with each path segment, and a policy `scope_pattern` may end in a `*` segment. A key with `scope_filter=["*"]` could therefore create, update, list by pattern and see policies such as `tenant:acme/*` in its own tenant. Stored budget scopes cannot contain a `*` segment, so no budget or balance row was exposed, but a `scope_prefix` ending in `/*` also passed the check.
