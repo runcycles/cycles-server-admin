@@ -1164,7 +1164,7 @@ class EventRepositoryTest {
             String json = objectMapper.writeValueAsString(event);
             when(jedis.get("event:" + id)).thenReturn(json);
         }
-        assertThat(repository.listTenantVisible("t", null, null, null, " ", null, null, null, 1))
+        assertThat(repository.listTenantVisible("t", null, null, null, " ", null, null, null, 1, scope -> true))
             .extracting(Event::getEventId).containsExactly("visible");
     }
     @Test
@@ -1184,12 +1184,69 @@ class EventRepositoryTest {
             String json = objectMapper.writeValueAsString(event);
             when(jedis.get("event:" + id)).thenReturn(json);
         }
-        assertThat(repository.listTenantVisible("t", null, null, null, "batch", now, now, null, 1))
+        assertThat(repository.listTenantVisible("t", null, null, null, "batch", now, now, null, 1, scope -> true))
             .extracting(Event::getEventId).containsExactly("visible");
         assertThat(repository.list("t", null, null, null, "batch", now, now, null, 4))
             .extracting(Event::getEventId).containsExactlyInAnyOrder("visible", "private");
-        assertThat(repository.listTenantVisible("t", null, null, null, "batch", null, now, null, 4))
+        assertThat(repository.listTenantVisible("t", null, null, null, "batch", null, now, null, 4, scope -> true))
             .extracting(Event::getEventId).containsExactlyInAnyOrder("visible", "old");
+    }
+    @Test
+    void tenantTimelineAppliesTheScopeFilterBeforeThePageBoundary() throws Exception {
+        Map<String, String> scopes = scopedEvents();
+        when(jedis.zrevrangeByScore(eq("events:t"), anyDouble(), anyDouble(), eq(0), anyInt()))
+            .thenReturn(List.copyOf(scopes.keySet()));
+
+        // Hidden events come first and in between, so a page fills only if they are skipped before the limit.
+        assertThat(repository.listTenantVisible("t", null, null, "tenant:t", null, null, null, null, 2, ENG_ONLY))
+            .extracting(Event::getEventId).containsExactly("7-stored-uppercase", "5-permitted");
+        assertThat(repository.listTenantVisible("t", null, null, null, null, null, null, null, 10, scope -> true))
+            .extracting(Event::getEventId).containsExactlyElementsOf(scopes.keySet());
+        assertThat(repository.listTenantVisible("t", null, null, null, null, null, null, null, 10, scope -> false))
+            .isEmpty();
+    }
+
+    @Test
+    void tenantCorrelationQueryAppliesTheScopeFilterBeforeThePageBoundary() throws Exception {
+        Map<String, String> scopes = scopedEvents();
+        when(jedis.smembers("events:correlation:batch")).thenReturn(scopes.keySet());
+
+        assertThat(repository.listTenantVisible("t", null, null, null, "batch", null, null, null, 1, ENG_ONLY))
+            .extracting(Event::getEventId).containsExactly("7-stored-uppercase");
+        assertThat(repository.listTenantVisible("t", null, null, null, "batch", null, null, "7-stored-uppercase", 1,
+            ENG_ONLY)).extracting(Event::getEventId).containsExactly("5-permitted");
+        assertThat(repository.listTenantVisible("t", null, null, null, "batch", null, null, null, 10, scope -> true))
+            .extracting(Event::getEventId).containsExactlyElementsOf(scopes.keySet());
+    }
+
+    @Test
+    void tenantQueryRequiresAScopeRestriction() {
+        assertThatThrownBy(() -> repository.listTenantVisible("t", null, null, null, null, null, null, null, 1, null))
+            .isInstanceOf(NullPointerException.class).hasMessage("allowedScopes");
+    }
+
+    private static final java.util.function.Predicate<String> ENG_ONLY =
+        scope -> scope != null && List.of(scope.split("/")).contains("workspace:eng");
+
+    /**
+     * Stores one event per scope and returns them in listing order, with hidden ones before and between
+     * the permitted ones. They share a timestamp, so correlation queries sort them by descending ID.
+     */
+    private Map<String, String> scopedEvents() throws Exception {
+        Map<String, String> scopes = new LinkedHashMap<>();
+        scopes.put("9-no-scope", null);
+        scopes.put("8-blank", " ");
+        scopes.put("7-stored-uppercase", "tenant:t/workspace:ENG");
+        scopes.put("6-tenant", "tenant:t");
+        scopes.put("5-permitted", "tenant:t/workspace:eng/agent:bot");
+        scopes.put("4-sibling", "tenant:t/workspace:engineering");
+        for (var entry : scopes.entrySet()) {
+            String json = objectMapper.writeValueAsString(Event.builder().eventId(entry.getKey()).tenantId("t")
+                .eventType(EventType.BUDGET_CREATED).category(EventCategory.BUDGET).scope(entry.getValue())
+                .timestamp(Instant.parse("2026-01-01T00:00:00Z")).build());
+            lenient().when(jedis.get("event:" + entry.getKey())).thenReturn(json);
+        }
+        return scopes;
     }
 
 }

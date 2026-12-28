@@ -1,5 +1,6 @@
 package io.runcycles.admin.api.controller;
 
+import io.runcycles.admin.api.config.ScopeFilterUtil;
 import io.runcycles.admin.api.service.EventService;
 import io.runcycles.admin.data.exception.GovernanceException;
 import io.runcycles.admin.model.event.EventCategory;
@@ -51,6 +52,6 @@ public class EventTenantController {
         }
         limit = Math.max(1, Math.min(limit, 100));
         return ResponseEntity.ok(eventService.listTenantVisible(tenantId, event_type, category, scope,
-            correlation_id, from, to, cursor, limit));
+            correlation_id, from, to, cursor, limit, ScopeFilterUtil.allowedScopes(httpRequest)));
     }
 }

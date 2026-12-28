@@ -14,6 +14,15 @@ changes to request/response bodies or Lua-script semantics would require a
 minor bump. Additive fields (new optional response fields, new enum values,
 new optional request fields) are **not** considered breaking.
 
+## [Unreleased]
+
+- **Security: `GET /v1/events` now applies the API key's `scope_filter`**, as governance spec 0.1.25.49 defines. Previously a filtered key with `events:read` could read every budget, reservation and tenant event of its tenant. It now sees only events whose own scope the filter permits, in every query including `correlation_id`, and `next_cursor` never names an omitted event. Keys without a `scope_filter` are unaffected.
+- **Upgrade notes for filtered keys:**
+  - Events without a scope, including all `tenant.*` events, are no longer returned. Use a key with an empty `scope_filter` to read them.
+  - Event scopes are compared in lowercase, so a filter entry with uppercase letters matches no event.
+  - Omitted events count towards the existing scan limits. A query without `correlation_id` that has to check more than 5,000 events to fill a page returns `400 LIMIT_EXCEEDED`, as a selective `event_type` already does. If a filtered key reaches this in a busy tenant, use a smaller `limit` or a narrower `from`/`to`.
+- Tenant webhook subscriptions are unchanged: a filtered key with `webhooks:write` can still subscribe to its whole tenant's events.
+
 ## [0.1.25.61] — 2026-12-28
 
 - **Security: a bare `*` in an API key's `scope_filter` now matches nothing**, as governance spec 0.1.25.46 defines. Previously it matched a policy `scope_pattern` that ends in a `*` segment, so a key with `scope_filter: ["*"]` could create, update and list policies such as `tenant:acme/*` in its own tenant. (#282)
