@@ -1,4 +1,8 @@
-# Complete Budget Governance v0.1.25.61 — Admin Server Audit
+# Complete Budget Governance v0.1.25.62 — Admin Server Audit
+
+## 2026-12-28 — Release preparation for 0.1.25.62
+
+The Maven revision and production Compose images are aligned at 0.1.25.62. The release carries #286 (`GET /v1/events` applies the API key `scope_filter`, and the governance spec 0.1.25.49 contract pin, below) and no other runtime change. The full-stack production Compose file keeps runtime 0.1.25.65 and events worker 0.1.25.35.
 
 ## 2026-12-28 — `GET /v1/events` applies the API key scope_filter; contract pin at governance spec 0.1.25.49
 

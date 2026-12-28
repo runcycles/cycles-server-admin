@@ -14,9 +14,9 @@ changes to request/response bodies or Lua-script semantics would require a
 minor bump. Additive fields (new optional response fields, new enum values,
 new optional request fields) are **not** considered breaking.
 
-## [Unreleased]
+## [0.1.25.62] — 2026-12-28
 
-- **Security: `GET /v1/events` now applies the API key's `scope_filter`**, as governance spec 0.1.25.49 defines. Previously a filtered key with `events:read` could read every budget, reservation and tenant event of its tenant. It now sees only events whose own scope the filter permits, in every query including `correlation_id`, and `next_cursor` never names an omitted event. Keys without a `scope_filter` are unaffected.
+- **Security: `GET /v1/events` now applies the API key's `scope_filter`**, as governance spec 0.1.25.49 defines. Previously a filtered key with `events:read` could read every budget, reservation and tenant event of its tenant. It now sees only events whose own scope the filter permits, in every query including `correlation_id`, and `next_cursor` never names an omitted event. Keys without a `scope_filter` are unaffected. (#286)
 - **Upgrade notes for filtered keys:**
   - Events without a scope, including all `tenant.*` events, are no longer returned. Use a key with an empty `scope_filter` to read them.
   - Event scopes are compared in lowercase, so a filter entry with uppercase letters matches no event.
