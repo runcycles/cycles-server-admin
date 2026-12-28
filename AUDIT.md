@@ -1,4 +1,4 @@
-# Complete Budget Governance v0.1.25.57 — Admin Server Audit
+# Complete Budget Governance v0.1.25.61 — Admin Server Audit
 
 ## 2026-12-28 — Release preparation for 0.1.25.61
 
