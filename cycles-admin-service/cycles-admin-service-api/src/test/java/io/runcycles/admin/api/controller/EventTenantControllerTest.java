@@ -6,6 +6,9 @@ import io.runcycles.admin.data.repository.ApiKeyRepository;
 import io.runcycles.admin.model.auth.ApiKeyValidationResponse;
 import io.runcycles.admin.model.event.*;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
@@ -17,7 +20,9 @@ import redis.clients.jedis.JedisPool;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.function.Predicate;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -34,9 +39,13 @@ class EventTenantControllerTest {
     @MockitoBean private JedisPool jedisPool;
 
     private void setupApiKeyAuth() {
+        setupApiKeyAuth(null);
+    }
+
+    private void setupApiKeyAuth(List<String> scopeFilter) {
         when(apiKeyRepository.validate("valid-api-key")).thenReturn(
                 ApiKeyValidationResponse.builder()
-                        .valid(true).tenantId("tenant-1").keyId("key_1")
+                        .valid(true).tenantId("tenant-1").keyId("key_1").scopeFilter(scopeFilter)
                         .permissions(List.of("events:read")).build());
     }
 
@@ -45,7 +54,7 @@ class EventTenantControllerTest {
         setupApiKeyAuth();
         EventListResponse response = EventListResponse.builder()
             .events(List.of()).hasMore(false).build();
-        when(eventService.listTenantVisible(eq("tenant-1"), any(), any(), any(), any(), any(), any(), any(), anyInt()))
+        when(eventService.listTenantVisible(eq("tenant-1"), any(), any(), any(), any(), any(), any(), any(), anyInt(), any()))
             .thenReturn(response);
 
         mockMvc.perform(get("/v1/events")
@@ -53,7 +62,7 @@ class EventTenantControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.events").isArray());
 
-        verify(eventService).listTenantVisible(eq("tenant-1"), any(), any(), any(), any(), any(), any(), any(), anyInt());
+        verify(eventService).listTenantVisible(eq("tenant-1"), any(), any(), any(), any(), any(), any(), any(), anyInt(), any());
     }
 
     @Test
@@ -67,7 +76,7 @@ class EventTenantControllerTest {
         setupApiKeyAuth();
         EventListResponse response = EventListResponse.builder()
             .events(List.of()).hasMore(false).build();
-        when(eventService.listTenantVisible(eq("tenant-1"), eq("budget.created"), eq("budget"), any(), any(), any(), any(), any(), anyInt()))
+        when(eventService.listTenantVisible(eq("tenant-1"), eq("budget.created"), eq("budget"), any(), any(), any(), any(), any(), anyInt(), any()))
             .thenReturn(response);
 
         mockMvc.perform(get("/v1/events")
@@ -76,7 +85,37 @@ class EventTenantControllerTest {
                         .param("category", "budget"))
                 .andExpect(status().isOk());
 
-        verify(eventService).listTenantVisible(eq("tenant-1"), eq("budget.created"), eq("budget"), any(), any(), any(), any(), any(), anyInt());
+        verify(eventService).listTenantVisible(eq("tenant-1"), eq("budget.created"), eq("budget"), any(), any(), any(), any(), any(), anyInt(), any());
+    }
+
+    @Test
+    void listEvents_filteredKey_passesItsScopeFilterAndNeverChecksTheScopeParameter() throws Exception {
+        setupApiKeyAuth(List.of("workspace:eng", "agent:*"));
+
+        Predicate<String> allowed = allowedScopesFor("tenant:tenant-1");
+
+        assertThat(allowed).accepts("tenant:tenant-1/workspace:eng", "tenant:tenant-1/workspace:hr/agent:bot");
+        assertThat(allowed).rejects("tenant:tenant-1", "tenant:tenant-1/workspace:engineering", "", " ", null);
+    }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    void listEvents_unfilteredKey_seesEveryScope(List<String> scopeFilter) throws Exception {
+        setupApiKeyAuth(scopeFilter);
+
+        assertThat(allowedScopesFor("tenant:tenant-1")).accepts("tenant:tenant-1/workspace:hr", "", null);
+    }
+
+    /** Runs the query with the given scope parameter and returns the restriction the service received. */
+    @SuppressWarnings("unchecked")
+    private Predicate<String> allowedScopesFor(String scope) throws Exception {
+        ArgumentCaptor<Predicate<String>> allowed = ArgumentCaptor.forClass(Predicate.class);
+        when(eventService.listTenantVisible(eq("tenant-1"), any(), any(), eq(scope), any(), any(), any(), any(),
+            anyInt(), allowed.capture())).thenReturn(EventListResponse.builder().events(List.of()).hasMore(false).build());
+
+        mockMvc.perform(get("/v1/events").header("X-Cycles-API-Key", "valid-api-key").param("scope", scope))
+                .andExpect(status().isOk());
+        return allowed.getValue();
     }
 
     @Test
@@ -84,7 +123,7 @@ class EventTenantControllerTest {
         setupApiKeyAuth();
         EventListResponse response = EventListResponse.builder()
             .events(List.of()).hasMore(false).build();
-        when(eventService.listTenantVisible(eq("tenant-1"), any(), any(), any(), any(), any(), any(), any(), eq(100)))
+        when(eventService.listTenantVisible(eq("tenant-1"), any(), any(), any(), any(), any(), any(), any(), eq(100), any()))
             .thenReturn(response);
 
         mockMvc.perform(get("/v1/events")
@@ -92,7 +131,7 @@ class EventTenantControllerTest {
                         .param("limit", "999"))
                 .andExpect(status().isOk());
 
-        verify(eventService).listTenantVisible(eq("tenant-1"), any(), any(), any(), any(), any(), any(), any(), eq(100));
+        verify(eventService).listTenantVisible(eq("tenant-1"), any(), any(), any(), any(), any(), any(), any(), eq(100), any());
     }
 
     @Test

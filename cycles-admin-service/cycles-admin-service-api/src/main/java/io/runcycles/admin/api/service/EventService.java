@@ -22,6 +22,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Predicate;
 
 @Service
 public class EventService {
@@ -222,10 +223,10 @@ public class EventService {
 
     public EventListResponse listTenantVisible(String tenantId, String eventType, String category,
                                                String scope, String correlationId, Instant from, Instant to,
-                                               String cursor, int limit) {
+                                               String cursor, int limit, Predicate<String> allowedScopes) {
         int effectiveLimit = Math.max(1, Math.min(limit, 100));
         return eventPage(eventRepository.listTenantVisible(tenantId, eventType, category, scope,
-            correlationId, from, to, cursor, effectiveLimit + 1), effectiveLimit);
+            correlationId, from, to, cursor, effectiveLimit + 1, allowedScopes), effectiveLimit);
     }
 
     private EventListResponse eventPage(List<Event> events, int effectiveLimit) {

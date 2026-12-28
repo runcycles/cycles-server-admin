@@ -1,5 +1,17 @@
 # Complete Budget Governance v0.1.25.61 — Admin Server Audit
 
+## 2026-12-28 — `GET /v1/events` applies the API key scope_filter; contract pin at governance spec 0.1.25.49
+
+**Problem.** `EventTenantController.list` checked the key's tenant and the tenant-accessible event types, but not its `scope_filter`. A key limited to one workspace could read budget, reservation and tenant events for the whole tenant. Governance spec 0.1.25.49 (cycles-protocol #185) now requires the filter on this endpoint.
+
+**Fix.** The controller passes `ScopeFilterUtil.allowedScopes` through `EventService.listTenantVisible` to `EventRepository.listTenantVisible`, where the argument is required and has no unfiltered overload. It is tested against the lowercase form of each event's own scope while rows are selected, in both the timestamp and the `correlation_id` path, so omitted events do not count towards the page or become its cursor. Events without a scope match no entry. The `scope` query parameter is not checked against the filter: a prefix such as `tenant:acme` still returns the permitted events under it, and a query with no permitted match returns an empty list. The admin-plane listing (`/v1/admin/events`) is unchanged.
+
+**Limits.** The existing 5,000-event scan limit applies, so a filtered key in a busy tenant can get `400 LIMIT_EXCEEDED` and must narrow the time window. The spec forbids a cursor that names an omitted event, so the server cannot return a partial page with a resume point instead. Tenant webhook subscriptions do not apply `scope_filter`; the spec does not cover them yet.
+
+**Contract pin.** `ContractSpecLoader.SPEC_REVISION` moves from `3f01249` (0.1.25.48) to `c072cee` (0.1.25.49). A comparison of the two YAML files that ignores `description` and `summary` text finds one difference, `info.version`.
+
+**Verification.** New repository tests cover both query paths with missing, blank, sibling, uppercase and permitted scopes; controller tests cover filtered and unfiltered keys; an integration test pages through real Redis with both kinds of key. The repository and filtered-key controller tests fail when the restriction is removed. Unit and contract tests pass (208 model, 735 data, 1026 API) with the 95% coverage gate met, and the integration profile passes (1043 API tests).
+
 ## 2026-12-28 — Release preparation for 0.1.25.61
 
 The Maven revision and production Compose images are aligned at 0.1.25.61. The release carries #282 (the two `scope_filter` fixes and the governance spec 0.1.25.48 contract pin, below) and #284 (Spring Boot 4.0.11, below), and no other runtime change. The full-stack production Compose file now runs runtime 0.1.25.65 and events worker 0.1.25.35, which carry the same Spring Boot update.
@@ -269,8 +281,8 @@ The existing unit, integration, 95% coverage, and container scan gates remain
 enabled; the consolidated PR must pass them before merging.
 
 **Spec:**
-[`cycles-governance-admin-v0.1.25.yaml`](https://github.com/runcycles/cycles-protocol/blob/3f01249a46a4ad8fce7949d20603ccf38a2b2f51/cycles-governance-admin-v0.1.25.yaml)
-(OpenAPI 3.1.0, info.version `0.1.25.48`; adds CASCADE SEMANTICS — Rule 1 `PATCH
+[`cycles-governance-admin-v0.1.25.yaml`](https://github.com/runcycles/cycles-protocol/blob/c072cee5f5692dacb6ae29576381e404d650313e/cycles-governance-admin-v0.1.25.yaml)
+(OpenAPI 3.1.0, info.version `0.1.25.49`; adds CASCADE SEMANTICS — Rule 1 `PATCH
 /v1/admin/tenants/{tenant_id}` to CLOSED cascades owned budgets (→CLOSED), webhook
 subscriptions (→DISABLED), and API keys (→REVOKED) under a shared correlation_id
 — Rule 1 permits **Mode A (atomic)** or **Mode B

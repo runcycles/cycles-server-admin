@@ -1,14 +1,20 @@
 package io.runcycles.admin.api.integration;
 
 import io.runcycles.admin.api.BaseIntegrationTest;
+import io.runcycles.admin.data.repository.EventRepository;
 import io.runcycles.admin.model.audit.AuditLogEntry;
+import io.runcycles.admin.model.event.Event;
+import io.runcycles.admin.model.event.EventCategory;
+import io.runcycles.admin.model.event.EventType;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -35,6 +41,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  * Testcontainers) or via the dedicated CI {@code integration} job.
  */
 class AdminFlowIntegrationTest extends BaseIntegrationTest {
+
+    @Autowired
+    private EventRepository eventRepository;
 
     @Test
     void fullAdminFlow_createReadUpdate_acrossAllResourceFamilies() {
@@ -412,6 +421,51 @@ class AdminFlowIntegrationTest extends BaseIntegrationTest {
             assertThat(row.get(endpoint.getValue().equals("policies") ? "scope_pattern" : "scope")).isEqualTo(east);
             assertThat(page.get("has_more")).isEqualTo(false);
         }
+    }
+    @Test
+    void filteredKeySeesOnlyEventsItsScopeFilterPermits() {
+        adminPost("/v1/admin/tenants", Map.of("tenant_id", "evt-scope", "name", "Event scope"));
+        List<String> permissions = List.of("events:read");
+        var filtered = tenantHeaders((String) adminPost("/v1/admin/api-keys", Map.of("tenant_id", "evt-scope",
+            "name", "Filtered", "permissions", permissions, "scope_filter", List.of("workspace:east")))
+            .getBody().get("key_secret"));
+        var unfiltered = tenantHeaders((String) adminPost("/v1/admin/api-keys", Map.of("tenant_id", "evt-scope",
+            "name", "Unfiltered", "permissions", permissions)).getBody().get("key_secret"));
+        // The newest events are the ones the filtered key must not see.
+        String east = "tenant:evt-scope/workspace:east";
+        for (String scope : List.of(east, east + "/agent:bot", "tenant:evt-scope/workspace:west", "tenant:evt-scope")) {
+            eventRepository.save(Event.builder().tenantId("evt-scope").eventType(EventType.BUDGET_CREATED)
+                .category(EventCategory.BUDGET).scope(scope).source("cycles-admin").correlationId("evt-scope-batch")
+                .build());
+        }
+
+        for (String query : List.of("limit=1", "limit=1&scope=tenant:evt-scope",
+                "limit=1&correlation_id=evt-scope-batch")) {
+            assertThat(eventScopes(filtered, query)).as(query)
+                .containsExactlyInAnyOrder(east, east + "/agent:bot");
+        }
+        assertThat(eventScopes(filtered, "scope=tenant:evt-scope/workspace:west")).isEmpty();
+        assertThat(eventScopes(filtered, "event_type=tenant.created")).isEmpty();
+        assertThat(eventScopes(unfiltered, "correlation_id=evt-scope-batch")).hasSize(4);
+        assertThat(eventScopes(unfiltered, "event_type=tenant.created")).hasSize(1).containsOnlyNulls();
+    }
+
+    /** Follows next_cursor to the end and returns the scope of every event. */
+    private List<Object> eventScopes(HttpHeaders headers, String query) {
+        List<Object> scopes = new ArrayList<>();
+        String cursor = "";
+        do {
+            var response = restTemplate.exchange(baseUrl() + "/v1/events?" + query + cursor, HttpMethod.GET,
+                new HttpEntity<>(headers), Map.class);
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+            for (Object event : (List<?>) response.getBody().get("events")) {
+                scopes.add(((Map<?, ?>) event).get("scope"));
+            }
+            Object next = response.getBody().get("next_cursor");
+            assertThat(next != null).isEqualTo(response.getBody().get("has_more"));
+            cursor = next == null ? null : "&cursor=" + next;
+        } while (cursor != null);
+        return scopes;
     }
 
 }

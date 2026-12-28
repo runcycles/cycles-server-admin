@@ -19,6 +19,7 @@ import org.springframework.stereotype.Repository;
 import redis.clients.jedis.*;
 import java.time.Instant;
 import java.util.*;
+import java.util.function.Predicate;
 @Repository
 public class EventRepository {
     private static final Logger LOG = LoggerFactory.getLogger(EventRepository.class);
@@ -177,28 +178,39 @@ public class EventRepository {
             if (correlationId != null && !correlationId.isBlank()) {
                 List<Event> byCorrelation = listByCorrelation(
                     jedis, correlationId, tenantId, eventType, category, scope, cursor, limit,
-                    sortSpec, search, traceId, requestId, from, to, false);
+                    sortSpec, search, traceId, requestId, from, to, event -> true);
                 return byCorrelation;
             }
             if (sortSpec == null || isTimestampSort(sortSpec)) {
                 return listByTimestamp(jedis, tenantId, eventType, category, scope,
-                    from, to, cursor, limit, sortSpec, search, traceId, requestId, false);
+                    from, to, cursor, limit, sortSpec, search, traceId, requestId, event -> true);
             }
             return listSortedNonTimestamp(jedis, tenantId, eventType, category, scope,
                 from, to, cursor, limit, sortSpec, search, traceId, requestId);
         }
     }
 
+    /**
+     * Lists the events a tenant API key may see. {@code allowedScopes} is the key's
+     * {@code scope_filter} (governance spec 0.1.25.49, listTenantEvents SCOPE FILTER) and has no
+     * default, so a caller cannot leave the restriction out. It is tested against the lowercase form
+     * of each event's own scope, never the {@code scope} query parameter, and receives {@code null}
+     * for an event without a scope. Omitted events never fill the page or become its cursor.
+     */
     public List<Event> listTenantVisible(String tenantId, String eventType, String category, String scope,
-                                         String correlationId, Instant from, Instant to, String cursor, int limit) {
+                                         String correlationId, Instant from, Instant to, String cursor, int limit,
+                                         Predicate<String> allowedScopes) {
         Objects.requireNonNull(tenantId, "tenantId");
+        Objects.requireNonNull(allowedScopes, "allowedScopes");
+        Predicate<Event> visible = event -> tenantId.equals(event.getTenantId()) && tenantVisible(event)
+            && allowedScopes.test(BudgetRepository.canonicalScope(event.getScope()));
         try (Jedis jedis = jedisPool.getResource()) {
             if (correlationId != null && !correlationId.isBlank()) {
                 return listByCorrelation(jedis, correlationId, tenantId, eventType, category, scope, cursor,
-                    limit, null, null, null, null, from, to, true);
+                    limit, null, null, null, null, from, to, visible);
             }
             return listByTimestamp(jedis, tenantId, eventType, category, scope, from, to, cursor,
-                limit, null, null, null, null, true);
+                limit, null, null, null, null, visible);
         }
     }
 
@@ -275,7 +287,7 @@ public class EventRepository {
     private List<Event> listByTimestamp(Jedis jedis, String tenantId, String eventType,
                                         String category, String scope, Instant from, Instant to,
                                         String cursor, int limit, SortSpec sortSpec, String search,
-                                        String traceId, String requestId, boolean tenantOnly) {
+                                        String traceId, String requestId, Predicate<Event> visible) {
         double minScore = (from != null) ? from.toEpochMilli() : Double.NEGATIVE_INFINITY;
         double maxScore = (to != null) ? to.toEpochMilli() : Double.POSITIVE_INFINITY;
         String indexKey = (tenantId != null) ? "events:" + tenantId : "events:_all";
@@ -291,7 +303,7 @@ public class EventRepository {
                     return null;
                 }
                 Event event = objectMapper.readValue(data, Event.class);
-                if (tenantOnly && (!tenantId.equals(event.getTenantId()) || !tenantVisible(event))) return null;
+                if (!visible.test(event)) return null;
                 if (!matchesFilters(event, eventType, category, scope, traceId, requestId)) return null;
                 if (!matchesSearch(event, search)) return null;
                 return event;
@@ -412,7 +424,8 @@ public class EventRepository {
                                           String eventType, String category, String scope,
                                           String cursor, int limit,
                                           SortSpec sortSpec, String search,
-                                          String traceId, String requestId, Instant from, Instant to, boolean tenantOnly) {
+                                          String traceId, String requestId, Instant from, Instant to,
+                                          Predicate<Event> visible) {
         Set<String> ids = jedis.smembers("events:correlation:" + correlationId);
         if (ids == null || ids.isEmpty()) return new ArrayList<>();
         SortedQueryGuard.requireScannable(ids.size(), "correlation event");
@@ -424,7 +437,7 @@ public class EventRepository {
                 if (data == null) continue;
                 Event event = objectMapper.readValue(data, Event.class);
                 if (tenantId != null && !tenantId.equals(event.getTenantId())) continue;
-                if (tenantOnly && !tenantVisible(event)) continue;
+                if (!visible.test(event)) continue;
                 if (from != null && (event.getTimestamp() == null || event.getTimestamp().isBefore(from))) continue;
                 if (to != null && (event.getTimestamp() == null || event.getTimestamp().isAfter(to))) continue;
                 if (!matchesFilters(event, eventType, category, scope, traceId, requestId)) continue;
