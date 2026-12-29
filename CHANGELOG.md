@@ -14,9 +14,9 @@ changes to request/response bodies or Lua-script semantics would require a
 minor bump. Additive fields (new optional response fields, new enum values,
 new optional request fields) are **not** considered breaking.
 
-## [Unreleased]
+## [0.1.25.63] — 2026-12-29
 
-- **Security: tenant webhooks now apply the API key's `scope_filter`**, as governance spec 0.1.25.50 defines. Previously a filtered key with `webhooks:write` could subscribe to every budget, reservation and tenant event of its tenant, including events that `GET /v1/events` hides from it since 0.1.25.62. It can now create and use only a subscription whose own `scope_filter` stays within the key's filter. For a key with `["workspace:eng"]`, `tenant:acme/workspace:eng/*` is allowed; `tenant:acme/*`, `tenant:acme/workspace:eng*` or no `scope_filter` is not. Keys without a `scope_filter` and the admin webhook endpoints are unaffected.
+- **Security: tenant webhooks now apply the API key's `scope_filter`**, as governance spec 0.1.25.50 defines. Previously a filtered key with `webhooks:write` could subscribe to every budget, reservation and tenant event of its tenant, including events that `GET /v1/events` hides from it since 0.1.25.62. It can now create and use only a subscription whose own `scope_filter` stays within the key's filter. For a key with `["workspace:eng"]`, `tenant:acme/workspace:eng/*` is allowed; `tenant:acme/*`, `tenant:acme/workspace:eng*` or no `scope_filter` is not. Keys without a `scope_filter` and the admin webhook endpoints are unaffected. (#289)
 - **Upgrade notes for filtered keys that use `/v1/webhooks`:**
   - Creating a subscription without a `scope_filter`, or with a wider one, returns 403 `FORBIDDEN`. Reading, changing, testing or deleting such a subscription, or listing its deliveries, does too, and the subscription list leaves it out. Manage it with a key that has an empty `scope_filter` or with the admin key.
   - **Existing subscriptions keep delivering.** If a tenant uses filtered keys, list its subscriptions with the admin key and check the ones with a missing or wide `scope_filter`. For as long as audit records are kept, each `createTenantWebhook` entry shows the ID of the key that created the subscription, but not the filter that the key had then.

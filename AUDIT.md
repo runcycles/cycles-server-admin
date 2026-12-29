@@ -1,6 +1,10 @@
-# Complete Budget Governance v0.1.25.62 — Admin Server Audit
+# Complete Budget Governance v0.1.25.63 — Admin Server Audit
 
-## 2026-12-29 — Tenant webhooks apply the API key scope_filter; contract pin at governance spec 0.1.25.50 (unreleased)
+## 2026-12-29 — Release preparation for 0.1.25.63
+
+The Maven revision and production Compose images are aligned at 0.1.25.63. The release carries #289 (tenant webhooks apply the API key `scope_filter`, and the governance spec 0.1.25.50 contract pin, below) and no other runtime change. #288 since 0.1.25.62 only changes the Dependabot configuration. The full-stack production Compose file keeps runtime 0.1.25.65 and events worker 0.1.25.35.
+
+## 2026-12-29 — Tenant webhooks apply the API key scope_filter; contract pin at governance spec 0.1.25.50
 
 **Problem.** `WebhookTenantController` checked the key's tenant and the tenant-accessible event types, but not its `scope_filter`. Since 0.1.25.62 a filtered key no longer sees other workspaces' events in `GET /v1/events`, but with `webhooks:write` it could subscribe to all of them. It could also point an existing wider subscription at its own URL. Governance spec 0.1.25.50 (cycles-protocol #187) now covers these operations.
 
@@ -343,7 +347,7 @@ idempotency and replay, retryable write conflicts, `allowed_url_patterns` and
 `scope_filter` matching, `FROZEN` settlement, and commit overage resolution;
 v0.1.25.49 applies `ApiKey.scope_filter` to `listTenantEvents` — implemented
 here in 0.1.25.62; v0.1.25.50 applies it to the tenant webhook operations —
-implemented here, not released yet) in
+implemented here in 0.1.25.63) in
 [cycles-protocol](https://github.com/runcycles/cycles-protocol)
 
 **Server:** Spring Boot 3.5.16 / Java 21 / Jedis 7.5.2 · commons-lang3 3.18.0
