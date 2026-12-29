@@ -1,5 +1,9 @@
 # Complete Budget Governance v0.1.25.62 — Admin Server Audit
 
+## 2026-12-29 — Dependabot stays below springdoc 3.2.1 (no version bump)
+
+springdoc 3.2.1 and later need swagger-core 3, which the contract-test libraries (`openapi-diff-core`, `swagger-parser`) do not support. cycles-server found this in its #319 and added the same rule in #323. This server uses the same test libraries and is on springdoc 3.1.1, so the rule stops the same failing update here; 3.2.0 is still offered. No runtime change.
+
 ## 2026-12-28 — Release preparation for 0.1.25.62
 
 The Maven revision and production Compose images are aligned at 0.1.25.62. The release carries #286 (`GET /v1/events` applies the API key `scope_filter`, and the governance spec 0.1.25.49 contract pin, below) and no other runtime change. The full-stack production Compose file keeps runtime 0.1.25.65 and events worker 0.1.25.35.
