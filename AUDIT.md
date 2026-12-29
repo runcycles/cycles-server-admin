@@ -1,5 +1,17 @@
 # Complete Budget Governance v0.1.25.62 — Admin Server Audit
 
+## 2026-12-29 — Tenant webhooks apply the API key scope_filter; contract pin at governance spec 0.1.25.50 (unreleased)
+
+**Problem.** `WebhookTenantController` checked the key's tenant and the tenant-accessible event types, but not its `scope_filter`. Since 0.1.25.62 a filtered key no longer sees other workspaces' events in `GET /v1/events`, but with `webhooks:write` it could subscribe to all of them. It could also point an existing wider subscription at its own URL. Governance spec 0.1.25.50 (cycles-protocol #187) now covers these operations.
+
+**Fix.** `ScopeFilterUtil.allowedSubscriptionFilters` decides whether a subscription's own `scope_filter` can match only scopes that the key may see. An exact value is tested as a scope path. With a trailing `*`, only complete segments count, because the delivery matcher treats the value as a string prefix; a `kind:*` key entry also covers an unfinished last segment of that kind. An absent, blank or bare `*` filter is refused. Create checks the requested filter. Get, update, delete, test and list deliveries check the stored one after the tenant check, so another tenant's subscription is still 404. Update also checks the requested filter, blank included, because a blank value clears it. The list goes through `listTenantVisible`, where the restriction is a required argument, and omits rows before the page is cut. Admin-key requests carry no filter and are unchanged.
+
+**Why not at delivery.** Live dispatch here, dispatch in the runtime server and replay all honour the subscription's own `scope_filter` already. Checking the subscription keeps the rule in one service. The consequence is that existing subscriptions keep delivering; the changelog tells operators how to review them.
+
+**Contract pin.** `ContractSpecLoader.SPEC_REVISION` moves from `c072cee` (0.1.25.49) to `8b7f713` (0.1.25.50). No schema, field or status code differs between the two.
+
+**Verification.** A test compares the rule with `WebhookRepository.matchesScope` for 81 pairs of key entries and every prefix of 15 scopes: an allowed subscription never matches a scope outside the key's filter. Controller tests cover all seven operations, and an integration test creates, pages, reads and deletes through real Redis with both kinds of key. With the check switched off, 23 of these tests fail. Unit and contract tests pass (208 model, 736 data, 1060 API) with the 95% coverage gate met, and the integration profile passes (1078 API tests).
+
 ## 2026-12-29 — Dependabot stays below springdoc 3.2.1 (no version bump)
 
 springdoc 3.2.1 and later need swagger-core 3, which the contract-test libraries (`openapi-diff-core`, `swagger-parser`) do not support. cycles-server found this in its #319 and added the same rule in #323. This server uses the same test libraries and is on springdoc 3.1.1, so the rule stops the same failing update here; 3.2.0 is still offered. No runtime change.
@@ -289,8 +301,8 @@ The existing unit, integration, 95% coverage, and container scan gates remain
 enabled; the consolidated PR must pass them before merging.
 
 **Spec:**
-[`cycles-governance-admin-v0.1.25.yaml`](https://github.com/runcycles/cycles-protocol/blob/c072cee5f5692dacb6ae29576381e404d650313e/cycles-governance-admin-v0.1.25.yaml)
-(OpenAPI 3.1.0, info.version `0.1.25.49`; adds CASCADE SEMANTICS — Rule 1 `PATCH
+[`cycles-governance-admin-v0.1.25.yaml`](https://github.com/runcycles/cycles-protocol/blob/8b7f7139eae245b47eac937b43fb94a215c6779b/cycles-governance-admin-v0.1.25.yaml)
+(OpenAPI 3.1.0, info.version `0.1.25.50`; adds CASCADE SEMANTICS — Rule 1 `PATCH
 /v1/admin/tenants/{tenant_id}` to CLOSED cascades owned budgets (→CLOSED), webhook
 subscriptions (→DISABLED), and API keys (→REVOKED) under a shared correlation_id
 — Rule 1 permits **Mode A (atomic)** or **Mode B
@@ -328,7 +340,10 @@ the `/test` synthetic-ping exception — .40 and .41 both implemented here in
 non-negative `Policy.priority` response invariant — implemented here in
 0.1.25.55; v0.1.25.43 through .48 clarify existing behavior in prose: funding
 idempotency and replay, retryable write conflicts, `allowed_url_patterns` and
-`scope_filter` matching, `FROZEN` settlement, and commit overage resolution) in
+`scope_filter` matching, `FROZEN` settlement, and commit overage resolution;
+v0.1.25.49 applies `ApiKey.scope_filter` to `listTenantEvents` — implemented
+here in 0.1.25.62; v0.1.25.50 applies it to the tenant webhook operations —
+implemented here, not released yet) in
 [cycles-protocol](https://github.com/runcycles/cycles-protocol)
 
 **Server:** Spring Boot 3.5.16 / Java 21 / Jedis 7.5.2 · commons-lang3 3.18.0

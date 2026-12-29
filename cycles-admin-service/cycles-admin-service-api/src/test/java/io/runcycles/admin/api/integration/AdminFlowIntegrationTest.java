@@ -450,6 +450,66 @@ class AdminFlowIntegrationTest extends BaseIntegrationTest {
         assertThat(eventScopes(unfiltered, "event_type=tenant.created")).hasSize(1).containsOnlyNulls();
     }
 
+    @Test
+    void filteredKeyUsesOnlyWebhooksWithinItsScopeFilter() {
+        adminPost("/v1/admin/tenants", Map.of("tenant_id", "hook-scope", "name", "Hook scope"));
+        List<String> permissions = List.of("webhooks:read", "webhooks:write");
+        var filtered = tenantHeaders((String) adminPost("/v1/admin/api-keys", Map.of("tenant_id", "hook-scope",
+            "name", "Filtered", "permissions", permissions, "scope_filter", List.of("workspace:east")))
+            .getBody().get("key_secret"));
+        var unfiltered = tenantHeaders((String) adminPost("/v1/admin/api-keys", Map.of("tenant_id", "hook-scope",
+            "name", "Unfiltered", "permissions", permissions)).getBody().get("key_secret"));
+        String east = "tenant:hook-scope/workspace:east/*";
+        Map<String, Object> wide = Map.of("url", "https://example.com/wh", "event_types", List.of("budget.created"));
+        Map<String, Object> narrow = new java.util.HashMap<>(wide);
+        narrow.put("scope_filter", east);
+
+        assertThat(webhooks(HttpMethod.POST, "", filtered, wide).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        for (int i = 0; i < 3; i++) {
+            assertThat(webhooks(HttpMethod.POST, "", unfiltered, wide).getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        }
+        List<Object> own = new ArrayList<>();
+        for (int i = 0; i < 2; i++) {
+            var created = webhooks(HttpMethod.POST, "", filtered, narrow);
+            assertThat(created.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+            own.add(((Map<?, ?>) created.getBody().get("subscription")).get("subscription_id"));
+        }
+
+        assertThat(subscriptionIds(filtered)).containsExactlyInAnyOrderElementsOf(own);
+        List<Object> all = subscriptionIds(unfiltered);
+        assertThat(all).hasSize(5).containsAll(own);
+        Object other = all.stream().filter(id -> !own.contains(id)).findFirst().orElseThrow();
+        for (HttpMethod method : List.of(HttpMethod.GET, HttpMethod.DELETE)) {
+            assertThat(webhooks(method, "/" + other, filtered, null).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        }
+        assertThat(webhooks(HttpMethod.GET, "/" + other + "/deliveries", filtered, null).getStatusCode())
+            .isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(webhooks(HttpMethod.GET, "/" + own.get(0), filtered, null).getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(webhooks(HttpMethod.DELETE, "/" + own.get(0), filtered, null).getStatusCode())
+            .isEqualTo(HttpStatus.NO_CONTENT);
+        assertThat(subscriptionIds(unfiltered)).hasSize(4).contains(other);
+    }
+
+    private ResponseEntity<Map> webhooks(HttpMethod method, String path, HttpHeaders headers, Object body) {
+        return restTemplate.exchange(baseUrl() + "/v1/webhooks" + path, method, new HttpEntity<>(body, headers), Map.class);
+    }
+
+    /** Follows next_cursor with one subscription per page. */
+    private List<Object> subscriptionIds(HttpHeaders headers) {
+        List<Object> ids = new ArrayList<>();
+        Object next = null;
+        do {
+            var page = webhooks(HttpMethod.GET, "?limit=1" + (next == null ? "" : "&cursor=" + next), headers, null).getBody();
+            List<?> rows = (List<?>) page.get("subscriptions");
+            assertThat(rows).hasSizeLessThanOrEqualTo(1);
+            for (Object row : rows) ids.add(((Map<?, ?>) row).get("subscription_id"));
+            assertThat(ids).doesNotHaveDuplicates();
+            next = page.get("next_cursor");
+            assertThat(next).isEqualTo(Boolean.TRUE.equals(page.get("has_more")) ? ids.getLast() : null);
+        } while (next != null);
+        return ids;
+    }
+
     /** Follows next_cursor to the end and returns the scope of every event. */
     private List<Object> eventScopes(HttpHeaders headers, String query) {
         List<Object> scopes = new ArrayList<>();

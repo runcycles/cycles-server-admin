@@ -297,12 +297,12 @@ class WebhookServiceTest {
     }
 
     @Test
-    void listByTenant_delegatesAndMasksSecrets() {
+    void listTenantVisible_passesTheRestrictionAndMasksSecrets() {
         WebhookSubscription sub = buildSubscription("whsub_1", "tenant-1");
-        when(webhookRepository.listByTenant(eq("tenant-1"), isNull(), isNull(), isNull(), eq(51), any(), any()))
-            .thenReturn(List.of(sub));
+        java.util.function.Predicate<String> allowed = scopeFilter -> false;
+        when(webhookRepository.listTenantVisible("tenant-1", null, null, 51, allowed)).thenReturn(List.of(sub));
 
-        WebhookListResponse response = webhookService.listByTenant("tenant-1", null, null, null, 50);
+        WebhookListResponse response = webhookService.listTenantVisible("tenant-1", null, null, 50, allowed);
 
         assertThat(response.getSubscriptions()).hasSize(1);
         assertThat(response.getSubscriptions().get(0).getSigningSecret()).isNull();

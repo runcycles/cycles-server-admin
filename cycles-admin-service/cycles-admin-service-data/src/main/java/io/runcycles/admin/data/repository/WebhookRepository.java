@@ -530,6 +530,12 @@ public class WebhookRepository {
         return listFromSet("webhooks:" + tenantId, status, eventType, cursor, limit, sortSpec, search);
     }
 
+    /** Subscriptions of the tenant whose own scope_filter the caller's restriction allows. */
+    public List<WebhookSubscription> listTenantVisible(String tenantId, String status, String cursor, int limit,
+                                                       java.util.function.Predicate<String> allowedScopeFilters) {
+        return listFromSet("webhooks:" + tenantId, status, null, cursor, limit, null, null, allowedScopeFilters);
+    }
+
     public List<WebhookSubscription> listAll(String status, String eventType, String cursor, int limit) {
         return listFromSet("webhooks:_all", status, eventType, cursor, limit, null, null);
     }
@@ -711,6 +717,12 @@ public class WebhookRepository {
 
     private List<WebhookSubscription> listFromSet(String setKey, String status, String eventType,
                                                    String cursor, int limit, SortSpec sortSpec, String search) {
+        return listFromSet(setKey, status, eventType, cursor, limit, sortSpec, search, scopeFilter -> true);
+    }
+
+    private List<WebhookSubscription> listFromSet(String setKey, String status, String eventType,
+                                                   String cursor, int limit, SortSpec sortSpec, String search,
+                                                   java.util.function.Predicate<String> allowedScopeFilters) {
         if (limit <= 0) {
             return new ArrayList<>();
         }
@@ -720,14 +732,15 @@ public class WebhookRepository {
                 return new ArrayList<>();
             }
             if (sortSpec == null) {
-                return listLegacy(jedis, ids, status, eventType, cursor, limit, search);
+                return listLegacy(jedis, ids, status, eventType, cursor, limit, search, allowedScopeFilters);
             }
-            return listSorted(jedis, ids, status, eventType, cursor, limit, sortSpec, search);
+            return listSorted(jedis, ids, status, eventType, cursor, limit, sortSpec, search, allowedScopeFilters);
         }
     }
 
     private List<WebhookSubscription> listLegacy(Jedis jedis, Set<String> ids, String status,
-                                                  String eventType, String cursor, int limit, String search) {
+                                                  String eventType, String cursor, int limit, String search,
+                                                  java.util.function.Predicate<String> allowedScopeFilters) {
         // Sort IDs lexicographically for deterministic pagination (pre-v0.1.25.20
         // behaviour). Preserved when caller passes no SortSpec so existing cursor
         // chains don't break.
@@ -740,6 +753,7 @@ public class WebhookRepository {
             if (sub == null) continue;
             if (!matchesStatusAndEventType(sub, status, eventType)) continue;
             if (!matchesSearch(sub, search)) continue;
+            if (!allowedScopeFilters.test(sub.getScopeFilter())) continue;
             results.add(sub);
         }
         return results;
@@ -747,7 +761,8 @@ public class WebhookRepository {
 
     private List<WebhookSubscription> listSorted(Jedis jedis, Set<String> ids, String status,
                                                   String eventType, String cursor, int limit,
-                                                  SortSpec sortSpec, String search) {
+                                                  SortSpec sortSpec, String search,
+                                                  java.util.function.Predicate<String> allowedScopeFilters) {
         SortedQueryGuard.requireScannable(ids.size(), "webhook");
         // Sorted path: hydrate all, filter, sort, walk cursor strictly-after.
         // Cursor remains the subscription_id (wire-compat); caller must pass the
@@ -759,6 +774,7 @@ public class WebhookRepository {
             if (sub == null) continue;
             if (!matchesStatusAndEventType(sub, status, eventType)) continue;
             if (!matchesSearch(sub, search)) continue;
+            if (!allowedScopeFilters.test(sub.getScopeFilter())) continue;
             all.add(sub);
         }
         SortedQueryGuard.requireBounded(all.size(), "webhook");

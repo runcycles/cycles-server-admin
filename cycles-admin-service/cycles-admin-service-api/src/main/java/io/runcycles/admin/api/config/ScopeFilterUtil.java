@@ -43,14 +43,58 @@ public final class ScopeFilterUtil {
         enforceScopeFilter(request, io.runcycles.admin.data.repository.BudgetRepository.canonicalScope(scope));
     }
 
-    @SuppressWarnings("unchecked")
     public static java.util.function.Predicate<String> allowedScopes(HttpServletRequest request) {
+        List<String> filters = scopeFilter(request);
+        return scope -> filters.isEmpty() || (scope != null && matchesAny(scope, filters));
+    }
+
+    /**
+     * Rejects a webhook subscription that could receive events outside the API key's scope_filter.
+     *
+     * @param subscriptionFilter the subscription's own scope_filter, null when it has none
+     * @throws GovernanceException with FORBIDDEN if the subscription is not permitted
+     */
+    public static void enforceSubscriptionScopeFilter(HttpServletRequest request, String subscriptionFilter) {
+        if (!allowedSubscriptionFilters(request).test(subscriptionFilter)) {
+            throw GovernanceException.scopeFilterDenied();
+        }
+    }
+
+    /**
+     * Webhook subscription scope_filter values that the API key may create or use (governance
+     * spec 0.1.25.50, createTenantWebhook SCOPE FILTER). A value is allowed only when every
+     * scope that {@code WebhookRepository.matchesScope} can match with it is allowed for the key.
+     */
+    public static java.util.function.Predicate<String> allowedSubscriptionFilters(HttpServletRequest request) {
+        List<String> filters = scopeFilter(request);
+        return value -> filters.isEmpty() || isSubscriptionAllowed(value, filters);
+    }
+
+    private static boolean isSubscriptionAllowed(String subscriptionFilter, List<String> filters) {
+        // Without a filter, a subscription receives every event of the tenant.
+        if (subscriptionFilter == null || subscriptionFilter.isBlank()) return false;
+        String value = subscriptionFilter.toLowerCase(java.util.Locale.ROOT);
+        if (!value.endsWith("*")) return matchesAny(value, filters);
+        // A trailing "*" is a string prefix: only segments that end in "/" are fixed.
+        // "workspace:eng*" also matches workspace:engineering.
+        String prefix = value.substring(0, value.length() - 1);
+        int lastSlash = prefix.lastIndexOf('/');
+        if (lastSlash > 0 && matchesAny(prefix.substring(0, lastSlash), filters)) return true;
+        // "kind:*" allows any value, so an unfinished last segment that names the kind is enough.
+        String unfinished = prefix.substring(lastSlash + 1);
+        return matchesAny(unfinished, filters.stream().filter(f -> f != null && f.endsWith(":*")).toList());
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<String> scopeFilter(HttpServletRequest request) {
         Object attr = request.getAttribute("authenticated_scope_filter");
-        if (attr == null) return scope -> true;
-        List<String> filters = (List<String>) attr;
-        return scope -> filters.isEmpty() || (scope != null && filters.stream()
+        return attr == null ? List.of() : (List<String>) attr;
+    }
+
+    private static boolean matchesAny(String scope, List<String> filters) {
+        return filters.stream()
             .filter(filter -> filter != null && !filter.isBlank())
-            .anyMatch(filter -> matchesScope(scope, filter)));
+            .anyMatch(filter -> matchesScope(scope, filter));
     }
 
     /**
