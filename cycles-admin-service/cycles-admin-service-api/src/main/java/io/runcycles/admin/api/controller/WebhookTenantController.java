@@ -2,6 +2,7 @@ package io.runcycles.admin.api.controller;
 
 import static io.runcycles.admin.api.logging.LogSanitizer.safe;
 
+import io.runcycles.admin.api.config.ScopeFilterUtil;
 import io.runcycles.admin.api.filter.RequestIdFilter;
 import io.runcycles.admin.api.filter.TraceContextFilter;
 import io.runcycles.admin.api.service.TerminalOwnerMutationGuard;
@@ -43,6 +44,7 @@ public class WebhookTenantController {
         // unconditionally against the tenant-accessible boundary.
         categoryBoundaryValidator.validateEventTypes(request.getEventTypes());
         categoryBoundaryValidator.validateEventCategories(request.getEventCategories());
+        ScopeFilterUtil.enforceSubscriptionScopeFilter(httpRequest, request.getScopeFilter());
         mutationGuard.assertTenantOpen(tenantId);
         WebhookCreateResponse response = webhookService.create(tenantId, request);
         auditRepository.log(buildAuditEntry(httpRequest)
@@ -83,14 +85,15 @@ public class WebhookTenantController {
             tenantId = authTenantId;
         }
         limit = Math.max(1, Math.min(limit, 100));
-        return ResponseEntity.ok(webhookService.listByTenant(tenantId, status, null, cursor, limit));
+        return ResponseEntity.ok(webhookService.listTenantVisible(tenantId, status, cursor, limit,
+            ScopeFilterUtil.allowedSubscriptionFilters(httpRequest)));
     }
 
     @GetMapping("/{subscription_id}") @Operation(operationId = "getTenantWebhook")
     public ResponseEntity<WebhookSubscription> get(
             @PathVariable("subscription_id") String subscriptionId, HttpServletRequest httpRequest) {
         WebhookSubscription sub = webhookService.get(subscriptionId);
-        enforceTenantOwnership(httpRequest, sub);
+        enforceAccess(httpRequest, sub);
         return ResponseEntity.ok(sub);
     }
 
@@ -100,7 +103,12 @@ public class WebhookTenantController {
             @Valid @RequestBody WebhookUpdateRequest request, HttpServletRequest httpRequest) {
         WebhookSubscription existing = webhookService.getForUpdate(subscriptionId);
         boolean isAdminAuth = isAdminAuth(httpRequest);
-        enforceTenantOwnership(httpRequest, existing);
+        enforceAccess(httpRequest, existing);
+        // The stored filter passed enforceAccess; the resulting one must be permitted too. An
+        // explicit blank value clears the filter, which would widen the subscription.
+        if (request.getScopeFilter() != null) {
+            ScopeFilterUtil.enforceSubscriptionScopeFilter(httpRequest, request.getScopeFilter());
+        }
         // #209 finding 2: validate the EFFECTIVE resulting selectors (stored ∪
         // request), not just the arrays present in the request. A status-only
         // PATCH (e.g. {"status":"ACTIVE"}) carries null selector arrays, which
@@ -139,7 +147,7 @@ public class WebhookTenantController {
             @PathVariable("subscription_id") String subscriptionId, HttpServletRequest httpRequest) {
         WebhookSubscription existing = webhookService.get(subscriptionId);
         boolean isAdminAuth = isAdminAuth(httpRequest);
-        enforceTenantOwnership(httpRequest, existing);
+        enforceAccess(httpRequest, existing);
         mutationGuard.assertTenantOpen(existing.getTenantId());
         webhookService.delete(subscriptionId);
         java.util.Map<String, Object> delMeta = new java.util.LinkedHashMap<>();
@@ -160,7 +168,7 @@ public class WebhookTenantController {
             @PathVariable("subscription_id") String subscriptionId, HttpServletRequest httpRequest) {
         WebhookSubscription existing = webhookService.get(subscriptionId);
         boolean isAdminAuth = isAdminAuth(httpRequest);
-        enforceTenantOwnership(httpRequest, existing);
+        enforceAccess(httpRequest, existing);
         mutationGuard.assertTenantOpen(existing.getTenantId());
         WebhookTestResponse response = webhookService.test(subscriptionId);
         java.util.Map<String, Object> testMeta = new java.util.LinkedHashMap<>();
@@ -189,7 +197,7 @@ public class WebhookTenantController {
             @RequestParam(defaultValue = "50") int limit,
             HttpServletRequest httpRequest) {
         WebhookSubscription existing = webhookService.get(subscriptionId);
-        enforceTenantOwnership(httpRequest, existing);
+        enforceAccess(httpRequest, existing);
         limit = Math.max(1, Math.min(limit, 100));
         return ResponseEntity.ok(webhookService.listDeliveries(subscriptionId, status, from, to, cursor, limit));
     }
@@ -207,12 +215,16 @@ public class WebhookTenantController {
     // existence). AdminKeyAuth has no effective tenant and may read any
     // subscription; the owning tenant is resolved from the subscription
     // record and used as the audit subject downstream.
-    private void enforceTenantOwnership(HttpServletRequest request, WebhookSubscription sub) {
+    //
+    // Governance spec 0.1.25.50: within the tenant, a key with a scope_filter
+    // gets 403 for a subscription that could receive events outside that filter.
+    private void enforceAccess(HttpServletRequest request, WebhookSubscription sub) {
         if (isAdminAuth(request)) return;
         String tenantId = getAuthenticatedTenantId(request);
         if (!tenantId.equals(sub.getTenantId())) {
             throw GovernanceException.webhookNotFound(sub.getSubscriptionId());
         }
+        ScopeFilterUtil.enforceSubscriptionScopeFilter(request, sub.getScopeFilter());
     }
 
     /**

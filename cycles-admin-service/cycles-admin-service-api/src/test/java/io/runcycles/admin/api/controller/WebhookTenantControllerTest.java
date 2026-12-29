@@ -12,6 +12,9 @@ import io.runcycles.admin.model.event.EventType;
 import io.runcycles.admin.model.shared.ErrorCode;
 import io.runcycles.admin.model.webhook.*;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
@@ -24,7 +27,9 @@ import redis.clients.jedis.JedisPool;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.function.Predicate;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -428,14 +433,14 @@ class WebhookTenantControllerTest {
         setupApiKeyAuth();
         WebhookListResponse response = WebhookListResponse.builder()
             .subscriptions(List.of()).hasMore(false).build();
-        when(webhookService.listByTenant(eq("tenant-1"), any(), any(), any(), eq(100))).thenReturn(response);
+        when(webhookService.listTenantVisible(eq("tenant-1"), any(), any(), eq(100), any())).thenReturn(response);
 
         mockMvc.perform(get("/v1/webhooks")
                         .header("X-Cycles-API-Key", "valid-api-key")
                         .param("limit", "999"))
                 .andExpect(status().isOk());
 
-        verify(webhookService).listByTenant(eq("tenant-1"), any(), any(), any(), eq(100));
+        verify(webhookService).listTenantVisible(eq("tenant-1"), any(), any(), eq(100), any());
     }
 
     @Test
@@ -463,7 +468,7 @@ class WebhookTenantControllerTest {
         setupApiKeyAuth();
         WebhookListResponse response = WebhookListResponse.builder()
             .subscriptions(List.of()).hasMore(false).build();
-        when(webhookService.listByTenant(eq("tenant-1"), any(), any(), any(), anyInt())).thenReturn(response);
+        when(webhookService.listTenantVisible(eq("tenant-1"), any(), any(), anyInt(), any())).thenReturn(response);
 
         mockMvc.perform(get("/v1/webhooks")
                         .header("X-Cycles-API-Key", "valid-api-key"))
@@ -477,7 +482,7 @@ class WebhookTenantControllerTest {
     void listWebhooks_withAdminKey_andTenantQuery_returns200() throws Exception {
         WebhookListResponse response = WebhookListResponse.builder()
             .subscriptions(List.of()).hasMore(false).build();
-        when(webhookService.listByTenant(eq("tenant-acme"), any(), any(), any(), anyInt())).thenReturn(response);
+        when(webhookService.listTenantVisible(eq("tenant-acme"), any(), any(), anyInt(), any())).thenReturn(response);
 
         mockMvc.perform(get("/v1/webhooks")
                         .header("X-Admin-API-Key", "test-admin-key")
@@ -485,7 +490,7 @@ class WebhookTenantControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.subscriptions").isArray());
 
-        verify(webhookService).listByTenant(eq("tenant-acme"), any(), any(), any(), anyInt());
+        verify(webhookService).listTenantVisible(eq("tenant-acme"), any(), any(), anyInt(), any());
     }
 
     @Test
@@ -620,5 +625,134 @@ class WebhookTenantControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"url\":\"https://example.com/wh\",\"event_types\":[\"budget.created\"]}"))
                 .andExpect(status().isUnauthorized());
+    }
+
+    // ========== API key scope_filter (governance spec 0.1.25.50) ==========
+
+    private static final String ENG = "tenant:tenant-1/workspace:eng/*";
+    private static final String CREATE = "{\"url\":\"https://example.com/wh\",\"event_types\":[\"budget.created\"]%s}";
+
+    private void setupFilteredKey() {
+        when(apiKeyRepository.validate("filtered-key")).thenReturn(ApiKeyValidationResponse.builder()
+            .valid(true).tenantId("tenant-1").keyId("key_2").scopeFilter(List.of("workspace:eng"))
+            .permissions(List.of("webhooks:read", "webhooks:write")).build());
+    }
+
+    private WebhookSubscription stored(String tenantId, String scopeFilter) {
+        WebhookSubscription sub = WebhookSubscription.builder().subscriptionId("whsub_1").tenantId(tenantId)
+            .url("https://example.com/wh").eventTypes(List.of(EventType.BUDGET_CREATED)).scopeFilter(scopeFilter)
+            .status(WebhookStatus.ACTIVE).createdAt(Instant.now()).build();
+        when(webhookService.get("whsub_1")).thenReturn(sub);
+        when(webhookService.getForUpdate("whsub_1")).thenReturn(sub);
+        return sub;
+    }
+
+    private org.springframework.test.web.servlet.ResultActions asFilteredKey(
+            org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request) throws Exception {
+        return mockMvc.perform(request.header("X-Cycles-API-Key", "filtered-key")
+            .contentType(MediaType.APPLICATION_JSON));
+    }
+
+    private void verifyNothingChanged() {
+        verify(webhookService, never()).create(any(), any());
+        verify(webhookService, never()).update(any(WebhookSubscription.class), any());
+        verify(webhookService, never()).delete(any());
+        verify(webhookService, never()).test(any());
+        verify(webhookService, never()).listDeliveries(any(), any(), any(), any(), any(), anyInt());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", ",\"scope_filter\":\"\"", ",\"scope_filter\":\"*\"",
+        ",\"scope_filter\":\"tenant:tenant-1/*\"", ",\"scope_filter\":\"tenant:tenant-1/workspace:eng*\""})
+    void createWebhook_filteredKey_widerSubscriptionIsForbidden(String scopeFilter) throws Exception {
+        setupFilteredKey();
+
+        asFilteredKey(post("/v1/webhooks").content(CREATE.formatted(scopeFilter)))
+            .andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.error").value("FORBIDDEN"));
+
+        verifyNothingChanged();
+    }
+
+    @Test
+    void createWebhook_filteredKey_subscriptionWithinTheFilterIsCreated() throws Exception {
+        setupFilteredKey();
+        WebhookSubscription sub = stored("tenant-1", ENG);
+        when(webhookService.create(eq("tenant-1"), argThat(r -> ENG.equals(r.getScopeFilter()))))
+            .thenReturn(WebhookCreateResponse.builder().subscription(sub).signingSecret("whsec_abc").build());
+
+        asFilteredKey(post("/v1/webhooks").content(CREATE.formatted(",\"scope_filter\":\"" + ENG + "\"")))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.subscription.scope_filter").value(ENG));
+    }
+
+    @Test
+    void filteredKey_widerSubscriptionIsForbiddenOnEveryOperation() throws Exception {
+        setupFilteredKey();
+        for (String wider : new String[] {null, "tenant:tenant-1/*", "tenant:tenant-1/workspace:hr/*"}) {
+            stored("tenant-1", wider);
+            for (var request : List.of(get("/v1/webhooks/whsub_1"), delete("/v1/webhooks/whsub_1"),
+                    post("/v1/webhooks/whsub_1/test"), get("/v1/webhooks/whsub_1/deliveries"),
+                    patch("/v1/webhooks/whsub_1").content("{\"url\":\"https://other.example.com/wh\"}"),
+                    patch("/v1/webhooks/whsub_1").content("{\"scope_filter\":\"" + ENG + "\"}"))) {
+                asFilteredKey(request).andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.error").value("FORBIDDEN"));
+            }
+        }
+        verifyNothingChanged();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", " ", "*", "tenant:tenant-1/*"})
+    void updateWebhook_filteredKey_cannotWidenItsSubscription(String scopeFilter) throws Exception {
+        setupFilteredKey();
+        stored("tenant-1", ENG);
+
+        asFilteredKey(patch("/v1/webhooks/whsub_1").content("{\"scope_filter\":\"" + scopeFilter + "\"}"))
+            .andExpect(status().isForbidden());
+
+        verifyNothingChanged();
+    }
+
+    @Test
+    void filteredKey_canUseASubscriptionWithinItsFilter() throws Exception {
+        setupFilteredKey();
+        WebhookSubscription sub = stored("tenant-1", ENG);
+        when(webhookService.update(eq(sub), any())).thenReturn(sub);
+        when(webhookService.test("whsub_1")).thenReturn(WebhookTestResponse.builder().success(true)
+            .responseTimeMs(5).eventId("evt_1").build());
+        when(webhookService.listDeliveries(eq("whsub_1"), any(), any(), any(), any(), anyInt()))
+            .thenReturn(WebhookDeliveryListResponse.builder().deliveries(List.of()).hasMore(false).build());
+
+        asFilteredKey(get("/v1/webhooks/whsub_1")).andExpect(status().isOk());
+        asFilteredKey(patch("/v1/webhooks/whsub_1").content("{\"status\":\"PAUSED\"}")).andExpect(status().isOk());
+        asFilteredKey(patch("/v1/webhooks/whsub_1")
+            .content("{\"scope_filter\":\"tenant:tenant-1/workspace:eng/agent:a\"}")).andExpect(status().isOk());
+        asFilteredKey(post("/v1/webhooks/whsub_1/test")).andExpect(status().isOk());
+        asFilteredKey(get("/v1/webhooks/whsub_1/deliveries")).andExpect(status().isOk());
+        asFilteredKey(delete("/v1/webhooks/whsub_1")).andExpect(status().isNoContent());
+    }
+
+    @Test
+    void filteredKey_otherTenantsSubscriptionIsStill404() throws Exception {
+        setupFilteredKey();
+        stored("tenant-2", null);
+
+        asFilteredKey(get("/v1/webhooks/whsub_1")).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void listWebhooks_passesTheKeysRestriction() throws Exception {
+        setupApiKeyAuth();
+        setupFilteredKey();
+        ArgumentCaptor<Predicate<String>> allowed = ArgumentCaptor.captor();
+        when(webhookService.listTenantVisible(eq("tenant-1"), any(), any(), anyInt(), allowed.capture()))
+            .thenReturn(WebhookListResponse.builder().subscriptions(List.of()).hasMore(false).build());
+
+        asFilteredKey(get("/v1/webhooks")).andExpect(status().isOk());
+        assertThat(allowed.getValue()).accepts(ENG).rejects("tenant:tenant-1/*", null);
+
+        mockMvc.perform(get("/v1/webhooks").header("X-Cycles-API-Key", "valid-api-key")).andExpect(status().isOk());
+        assertThat(allowed.getValue()).accepts(ENG, "tenant:tenant-1/*", null);
     }
 }

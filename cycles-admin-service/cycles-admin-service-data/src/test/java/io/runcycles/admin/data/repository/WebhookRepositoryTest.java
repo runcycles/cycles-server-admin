@@ -859,6 +859,24 @@ class WebhookRepositoryTest {
     }
 
     @Test
+    void listTenantVisible_omittedRowsDoNotCountTowardsThePage() throws Exception {
+        WebhookSubscription wide = sub("whsub_1", "tenant-1", "https://a.com", WebhookStatus.ACTIVE, 0);
+        WebhookSubscription eng = sub("whsub_2", "tenant-1", "https://b.com", WebhookStatus.ACTIVE, 0);
+        eng.setScopeFilter("tenant:tenant-1/workspace:eng/*");
+        WebhookSubscription paused = sub("whsub_3", "tenant-1", "https://c.com", WebhookStatus.PAUSED, 0);
+        paused.setScopeFilter("tenant:tenant-1/workspace:eng/*");
+        stubSet("webhooks:tenant-1", wide, eng, paused);
+        java.util.function.Predicate<String> allowed = scopeFilter -> scopeFilter != null;
+
+        assertThat(repository.listTenantVisible("tenant-1", null, null, 1, allowed))
+            .extracting(WebhookSubscription::getSubscriptionId).containsExactly("whsub_2");
+        assertThat(repository.listTenantVisible("tenant-1", null, "whsub_1", 50, allowed))
+            .extracting(WebhookSubscription::getSubscriptionId).containsExactly("whsub_2", "whsub_3");
+        assertThat(repository.listTenantVisible("tenant-1", "PAUSED", null, 50, allowed))
+            .extracting(WebhookSubscription::getSubscriptionId).containsExactly("whsub_3");
+    }
+
+    @Test
     void listByTenant_sortByUrlAsc_ordersLexicographically() throws Exception {
         WebhookSubscription a = sub("whsub_3", "tenant-1", "https://aardvark.com", WebhookStatus.ACTIVE, 0);
         WebhookSubscription b = sub("whsub_1", "tenant-1", "https://mango.com", WebhookStatus.ACTIVE, 0);

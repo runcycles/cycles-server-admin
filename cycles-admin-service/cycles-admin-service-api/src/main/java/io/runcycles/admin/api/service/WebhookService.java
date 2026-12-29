@@ -260,23 +260,27 @@ public class WebhookService {
         }
     }
 
-    public WebhookListResponse listByTenant(String tenantId, String status, String eventType,
-                                             String cursor, int limit) {
-        return listByTenant(tenantId, status, eventType, cursor, limit, null, null);
-    }
-
-    public WebhookListResponse listByTenant(String tenantId, String status, String eventType,
-                                             String cursor, int limit, SortSpec sortSpec) {
-        return listByTenant(tenantId, status, eventType, cursor, limit, sortSpec, null);
+    /**
+     * Tenant-plane listing. The restriction is required, so a caller cannot forget the API key's
+     * scope_filter; it is applied before the page is cut, so the cursor never names an omitted row.
+     */
+    public WebhookListResponse listTenantVisible(String tenantId, String status, String cursor, int limit,
+                                                 java.util.function.Predicate<String> allowedScopeFilters) {
+        int effectiveLimit = Math.max(1, Math.min(limit, 100));
+        return toListResponse(webhookRepository.listTenantVisible(
+            tenantId, status, cursor, effectiveLimit + 1, allowedScopeFilters), effectiveLimit);
     }
 
     public WebhookListResponse listByTenant(String tenantId, String status, String eventType,
                                              String cursor, int limit, SortSpec sortSpec, String search) {
         int effectiveLimit = Math.max(1, Math.min(limit, 100));
-        List<WebhookSubscription> subs = webhookRepository.listByTenant(
-            tenantId, status, eventType, cursor, effectiveLimit + 1, sortSpec, search);
-        var page = PageSlice.from(subs, effectiveLimit);
-        subs = page.items().stream().map(WebhookService::masked).toList();
+        return toListResponse(webhookRepository.listByTenant(
+            tenantId, status, eventType, cursor, effectiveLimit + 1, sortSpec, search), effectiveLimit);
+    }
+
+    private static WebhookListResponse toListResponse(List<WebhookSubscription> rows, int limit) {
+        var page = PageSlice.from(rows, limit);
+        List<WebhookSubscription> subs = page.items().stream().map(WebhookService::masked).toList();
         return WebhookListResponse.builder()
             .subscriptions(subs)
             .hasMore(page.hasMore())
@@ -300,15 +304,8 @@ public class WebhookService {
             return listByTenant(tenantId, status, eventType, cursor, limit, sortSpec, search);
         }
         int effectiveLimit = Math.max(1, Math.min(limit, 100));
-        List<WebhookSubscription> subs = webhookRepository.listAll(
-            status, eventType, cursor, effectiveLimit + 1, sortSpec, search);
-        var page = PageSlice.from(subs, effectiveLimit);
-        subs = page.items().stream().map(WebhookService::masked).toList();
-        return WebhookListResponse.builder()
-            .subscriptions(subs)
-            .hasMore(page.hasMore())
-            .nextCursor(page.hasMore() ? subs.get(subs.size() - 1).getSubscriptionId() : null)
-            .build();
+        return toListResponse(webhookRepository.listAll(
+            status, eventType, cursor, effectiveLimit + 1, sortSpec, search), effectiveLimit);
     }
 
     public WebhookDeliveryListResponse listDeliveries(String subscriptionId, String status,

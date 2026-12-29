@@ -1,8 +1,12 @@
 package io.runcycles.admin.api.config;
 
 import io.runcycles.admin.data.exception.GovernanceException;
+import io.runcycles.admin.data.repository.WebhookRepository;
+import io.runcycles.admin.model.webhook.WebhookSubscription;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.mock.web.MockHttpServletRequest;
 
 import java.util.List;
@@ -228,5 +232,87 @@ class ScopeFilterUtilTest {
         request.setAttribute("authenticated_scope_filter", List.of("workspace:eng"));
         ScopeFilterUtil.enforceBudgetScopeFilter(request, null);
         // Should not throw: list queries without a scope param
+    }
+
+    // ---- Webhook subscription filters (governance spec 0.1.25.50) ----
+
+    @ParameterizedTest
+    @CsvSource(nullValues = "null", value = {
+        "tenant:acme/workspace:eng/*,       workspace:eng, true",
+        "tenant:acme/workspace:eng,         workspace:eng, true",
+        "tenant:acme/workspace:eng/agent:*, workspace:eng, true",
+        "Tenant:Acme/Workspace:Eng/*,       workspace:eng, true",
+        "tenant:acme/workspace:*,           workspace:*,   true",
+        "tenant:acme/workspace:e*,          workspace:*,   true",
+        "tenant:acme/*,                     tenant:acme,   true",
+        "tenant:acme/workspace:eng*,        workspace:eng, false",
+        "tenant:acme/workspace:e*,          workspace:eng, false",
+        "tenant:acme/workspace*,            workspace:*,   false",
+        "tenant:acme/*,                     workspace:eng, false",
+        "tenant:acme/workspace:hr/*,        workspace:eng, false",
+        "tenant:acme/workspace:eng/*,       workspace:ENG, false",
+        "/*,                                workspace:eng, false",
+        "*,                                 *,             false",
+        "*,                                 tenant:acme,   false",
+        "'',                                tenant:acme,   false",
+        "null,                              tenant:acme,   false"})
+    void subscriptionFilter_mustStayWithinTheKeysFilter(String subscriptionFilter, String entry, boolean allowed) {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setAttribute("authenticated_scope_filter", java.util.Arrays.asList(null, "", entry));
+
+        assertThat(ScopeFilterUtil.allowedSubscriptionFilters(request).test(subscriptionFilter)).isEqualTo(allowed);
+        if (allowed) {
+            ScopeFilterUtil.enforceSubscriptionScopeFilter(request, subscriptionFilter);
+        } else {
+            assertThatThrownBy(() -> ScopeFilterUtil.enforceSubscriptionScopeFilter(request, subscriptionFilter))
+                .isInstanceOf(GovernanceException.class)
+                .hasFieldOrPropertyWithValue("httpStatus", 403);
+        }
+    }
+
+    @Test
+    void subscriptionFilter_keyWithoutScopeFilterMayUseAnySubscription() {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        ScopeFilterUtil.enforceSubscriptionScopeFilter(request, null);
+        request.setAttribute("authenticated_scope_filter", List.of());
+        ScopeFilterUtil.enforceSubscriptionScopeFilter(request, "*");
+        // Should not throw
+    }
+
+    /** Compares the rule with the matcher that decides which events a subscription receives. */
+    @Test
+    void subscriptionFilter_allowedValueNeverMatchesAForbiddenScope() {
+        List<String> scopes = new java.util.ArrayList<>(java.util.Arrays.asList(null, ""));
+        for (String workspace : List.of("", "/workspace:eng", "/workspace:engineering", "/workspace:Eng", "/workspace:hr")) {
+            for (String agent : List.of("", "/agent:a", "/agent:b")) scopes.add("tenant:acme" + workspace + agent);
+        }
+        java.util.Set<String> subscriptionFilters = new java.util.HashSet<>(java.util.Arrays.asList(null, "", " ", "*"));
+        for (String scope : scopes) {
+            if (scope == null) continue;
+            for (int i = 0; i <= scope.length(); i++) subscriptionFilters.add(scope.substring(0, i) + "*");
+            subscriptionFilters.add(scope);
+            subscriptionFilters.add(scope + "/*");
+        }
+        List<String> entries = List.of("workspace:eng", "workspace:*", "workspace:e*", "workspace:Eng", "agent:a",
+            "agent:*", "tenant:acme", "*", "");
+        int allowed = 0;
+        for (String first : entries) {
+            for (String second : entries) {
+                MockHttpServletRequest request = new MockHttpServletRequest();
+                request.setAttribute("authenticated_scope_filter", List.of(first, second));
+                var allowedScope = ScopeFilterUtil.allowedScopes(request);
+                var allowedFilter = ScopeFilterUtil.allowedSubscriptionFilters(request);
+                for (String subscriptionFilter : subscriptionFilters) {
+                    if (!allowedFilter.test(subscriptionFilter)) continue;
+                    allowed++;
+                    var subscription = WebhookSubscription.builder().scopeFilter(subscriptionFilter).build();
+                    assertThat(scopes)
+                        .filteredOn(scope -> WebhookRepository.matchesScope(subscription, scope))
+                        .as("key %s, %s; subscription %s", first, second, subscriptionFilter)
+                        .allMatch(scope -> scope != null && allowedScope.test(scope.toLowerCase(java.util.Locale.ROOT)));
+                }
+            }
+        }
+        assertThat(allowed).isPositive();
     }
 }
