@@ -16,7 +16,7 @@ new optional request fields) are **not** considered breaking.
 
 ## [0.1.25.64] — 2026-12-30
 
-- **Security:** Jackson 2.21.9 → 2.21.10 and 3.1.9 → 3.1.10. This fixes CVE-2026-142547: request bodies with specially built property names could use excessive CPU. We recommend upgrading soon. The update also fixes CVE-2026-142546, CVE-2026-150521 and GHSA-268j-6pjg-73vh, which concern polymorphic types; admin does not use them. No API or configuration change. (#291)
+- **Security:** Jackson 2.21.9 → 2.21.10 and 3.1.9 → 3.1.10. This fixes CVE-2026-142547: request bodies with specially built property names could use excessive CPU. We recommend upgrading soon, because no API key is needed: the public liveness and readiness probes (`/actuator/health/liveness` and `/actuator/health/readiness`) also parse a request body. Until you upgrade, block `/actuator` at your proxy. The update also fixes CVE-2026-142546, CVE-2026-150521 and GHSA-268j-6pjg-73vh, which concern polymorphic types; admin does not use them. No API or configuration change. (#291)
 - Updated the full-stack production Compose file to runtime `cycles-server` 0.1.25.66 and events worker 0.1.25.36, which carry the same Jackson update.
 
 ## [0.1.25.63] — 2026-12-29
