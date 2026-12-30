@@ -14,6 +14,11 @@ changes to request/response bodies or Lua-script semantics would require a
 minor bump. Additive fields (new optional response fields, new enum values,
 new optional request fields) are **not** considered breaking.
 
+## [0.1.25.64] — 2026-12-30
+
+- **Security:** Jackson 2.21.9 → 2.21.10 and 3.1.9 → 3.1.10. This fixes CVE-2026-142547: request bodies with specially built property names could use excessive CPU. We recommend upgrading soon. The update also fixes CVE-2026-142546, CVE-2026-150521 and GHSA-268j-6pjg-73vh, which concern polymorphic types; admin does not use them. No API or configuration change. (#291)
+- Updated the full-stack production Compose file to runtime `cycles-server` 0.1.25.66 and events worker 0.1.25.36, which carry the same Jackson update.
+
 ## [0.1.25.63] — 2026-12-29
 
 - **Security: tenant webhooks now apply the API key's `scope_filter`**, as governance spec 0.1.25.50 defines. Previously a filtered key with `webhooks:write` could subscribe to every budget, reservation and tenant event of its tenant, including events that `GET /v1/events` hides from it since 0.1.25.62. It can now create and use only a subscription whose own `scope_filter` stays within the key's filter. For a key with `["workspace:eng"]`, `tenant:acme/workspace:eng/*` is allowed; `tenant:acme/*`, `tenant:acme/workspace:eng*` or no `scope_filter` is not. Keys without a `scope_filter` and the admin webhook endpoints are unaffected. (#289)
