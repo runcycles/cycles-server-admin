@@ -1,5 +1,9 @@
 # Complete Budget Governance v0.1.25.64 — Admin Server Audit
 
+## 2026-12-30 — 0.1.25.64 notes name the public probes (no version bump)
+
+The 0.1.25.64 image is published, so its CHANGELOG entry and the exposure note below now say that the public liveness and readiness probes also parse a request body. This was held back until the fixed image existed. Docs only.
+
 ## 2026-12-30 — Release preparation for 0.1.25.64
 
 The Maven revision and production Compose images are aligned at 0.1.25.64. The release carries #291 (Jackson 2.21.10 / 3.1.10, below) and no other runtime change. The full-stack production Compose file moves to runtime 0.1.25.66 and events worker 0.1.25.36, which carry the same update.
@@ -8,7 +12,7 @@ The Maven revision and production Compose images are aligned at 0.1.25.64. The r
 
 **Problem.** Spring Boot 4.0.11 manages Jackson 2.21.9 and 3.1.9. Both are affected by CVE-2026-142547 (`jackson-core`: property names built to collide use excessive CPU when JSON is parsed from bytes) and by CVE-2026-142546, CVE-2026-150521 and GHSA-268j-6pjg-73vh (`jackson-databind`: polymorphic types). The published CVEs are rated medium. Dependabot did not report them.
 
-**Exposure.** Request bodies are parsed from bytes, so CVE-2026-142547 applies. This follows from the code and the advisory; no attack was tried. No type here uses `@JsonTypeInfo` or default typing, so no exposure to the three `jackson-databind` issues was found.
+**Exposure.** Request bodies are parsed from bytes, so CVE-2026-142547 applies. The public liveness and readiness probes are affected too, so no API key is needed: Spring Boot's Actuator endpoints parse a request body even on GET. On the released 0.1.25.63 image, broken JSON sent to either probe returned 400 with a parse error. No attack was tried. No type here uses `@JsonTypeInfo` or default typing, so no exposure to the three `jackson-databind` issues was found.
 
 **Change.** `jackson-2-bom.version` is 2.21.10 and `jackson-bom.version` is 3.1.10. #284 removed such overrides because they had fallen below Boot's versions, so the comment in `pom.xml` says when to remove these: once Boot manages Jackson releases with the fixes. The newest releases of each Boot 4 line (4.0.11, 4.1.4 and 4.2.1) do not yet. No application code or YAML contract changes.
 
