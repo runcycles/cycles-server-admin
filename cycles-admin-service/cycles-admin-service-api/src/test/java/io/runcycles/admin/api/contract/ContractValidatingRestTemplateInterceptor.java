@@ -30,9 +30,9 @@ import java.util.stream.Collectors;
  * <p>Coverage: integration tests drive the full HTTP → controller → service
  * → Redis (Lua) path. Wrapping {@code TestRestTemplate} here means every
  * path they exercise — happy / error / edge — is automatically validated
- * against the spec fetched from cycles-protocol@main. Also contributes to
+ * against the spec at the pinned cycles-protocol revision. Also contributes to
  * {@link SpecCoverageCollector} so integration-test coverage rolls up into
- * the same 43/43 spec-endpoint assertion the MockMvc layer feeds.
+ * the same spec-endpoint assertion the MockMvc layer feeds.
  *
  * <p>Respects {@link ContractValidationConfig#validationEnabled()}.
  *

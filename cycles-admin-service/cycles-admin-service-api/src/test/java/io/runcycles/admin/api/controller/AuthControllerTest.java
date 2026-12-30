@@ -191,6 +191,32 @@ class AuthControllerTest {
     }
 
     @Test
+    void validate_unsupportedOrMissingContentType_returns415WithAcceptHeader() throws Exception {
+        for (var request : List.of(
+                post("/v1/auth/validate").contentType(MediaType.TEXT_PLAIN).content("x"),
+                post("/v1/auth/validate").content("x"))) {
+            mockMvc.perform(request.header("X-Admin-API-Key", ADMIN_KEY))
+                    .andExpect(status().isUnsupportedMediaType())
+                    .andExpect(header().string("Accept", org.hamcrest.Matchers.containsString("application/json")))
+                    .andExpect(jsonPath("$.error").value("INVALID_REQUEST"))
+                    .andExpect(jsonPath("$.message").value("Unsupported media type"))
+                    .andExpect(jsonPath("$.request_id").isNotEmpty());
+            // Exactly one audit entry for this request, recorded as authenticated.
+            org.mockito.Mockito.verify(auditRepository).log(
+                    org.mockito.ArgumentMatchers.argThat(entry -> "__admin__".equals(entry.getTenantId())
+                            && entry.getStatus() == 415 && "INVALID_REQUEST".equals(entry.getErrorCode())));
+            org.mockito.Mockito.clearInvocations(auditRepository);
+        }
+    }
+
+    @Test
+    void validate_unsupportedContentTypeWithoutKey_returns401() throws Exception {
+        mockMvc.perform(post("/v1/auth/validate").contentType(MediaType.TEXT_PLAIN).content("x"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error").value("UNAUTHORIZED"));
+    }
+
+    @Test
     void introspect_withoutAnyKey_returns401() throws Exception {
         // v0.1.25.19: the endpoint is dual-auth but still rejects missing
         // credentials. Without either header, the interceptor routes through

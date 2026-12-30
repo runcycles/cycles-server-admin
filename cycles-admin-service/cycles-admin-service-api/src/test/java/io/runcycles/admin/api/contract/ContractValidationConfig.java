@@ -31,8 +31,8 @@ import java.util.regex.Pattern;
  * {@code CONTRACT_VALIDATION_ENABLED=false}) for offline / air-gapped
  * dev where the cycles-protocol fetch would fail.
  *
- * <p>The spec is fetched by {@link ContractSpecLoader} from
- * cycles-protocol@main and cached to {@code target/contract/}.
+ * <p>The spec is fetched by {@link ContractSpecLoader} at
+ * {@link ContractSpecLoader#SPEC_REVISION} and cached to {@code target/contract/}.
  */
 @TestConfiguration
 public class ContractValidationConfig {

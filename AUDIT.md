@@ -1,12 +1,28 @@
 # Complete Budget Governance v0.1.25.64 — Admin Server Audit
 
+## 2026-12-30 — Unsupported Content-Type returns 415; contract pin at governance spec 0.1.25.51 (unreleased)
+
+**Problem.** A request body with an unsupported `Content-Type`, or without one, returned 500 `INTERNAL_ERROR` and logged an ERROR line with a stack trace. `GlobalExceptionHandler` had no handler for `HttpMediaTypeNotSupportedException`. A 500 suggests a server fault and invites a retry that cannot succeed.
+
+**Spec.** Governance spec 0.1.25.51 (cycles-protocol #189) documents 415 with `error=INVALID_REQUEST` for the 21 operations that take a request body. The spec came first because the contract tests reject a status that the YAML does not list.
+
+**Change.** The handler returns 415 `INVALID_REQUEST` with the standard error envelope, the message that the runtime server uses, and the `Accept` header from Spring that names the supported types. It logs a WARN line and writes the usual failure audit entry, with status 415. Authentication still comes first, so a request without a key gets 401. Valid requests are unchanged, and `freezeBudget` and `unfreezeBudget` still work without a body.
+
+**Edge case.** Spring checks the type before it checks whether the optional body is empty. A freeze or unfreeze without a body that still declares an unsupported type, such as `text/plain`, therefore returns 415 too, and the budget is not changed. It returned 500 before. The spec names 415 for these two only when a body is sent.
+
+**Contract pin.** `ContractSpecLoader.SPEC_REVISION` moves from `8b7f713` (0.1.25.50) to `4475a0d` (0.1.25.51). The two differ only in the 415 responses and the revision text.
+
+**Not changed.** Spring also registers `application/yaml` as a supported body type, so `Accept` names it and such a body is processed. The spec requires `application/json` and allows others.
+
+**Verification.** `mvn verify` passes with contract validation against the pinned revision (208 model, 736 data and 1065 API tests) and coverage of 97.03% instructions, 97.69% lines and 95.87% branches. The integration tests pass as well (60 data and 18 API tests). New tests cover an unsupported and a missing type (envelope, `Accept` header and one audit entry each), 401 without a key, and freeze and unfreeze with and without content. In a container, a build of the same handler returned 415 on all 21 operations, 200 for a freeze without a body and 401 without a key.
+
 ## 2026-12-30 — Unknown paths return 404 (unreleased)
 
 **Problem.** A request to a path without a controller returned 500 `INTERNAL_ERROR` and logged an ERROR line with a stack trace. Such a path matches Spring's static resource route `/**`. Inside `/v1`, `AuthInterceptor` sees that route, finds no rule for it and lets the request through; outside `/v1` it does not run. `GlobalExceptionHandler` had no handler for the `NoResourceFoundException` that follows. Nothing is served on that route, so no endpoint was exposed. Anyone could trigger the ERROR lines and raise the 5xx rate without a key.
 
 **Change.** `GlobalExceptionHandler` maps `NoResourceFoundException` to 404 `NOT_FOUND` with the standard error envelope and the message that the runtime server uses. It logs a WARN line and writes the usual failure audit entry, with status 404. As before, that entry counts as unauthenticated even if a key was sent, because the interceptor does not check keys on this route. Authentication and routing are unchanged. The path is not part of the YAML contract, which defines `NOT_FOUND` in `ErrorCode`.
 
-**Not changed.** An unsupported `Content-Type` still returns 500. The governance spec lists the statuses of each operation and 415 is not among them, so that needs a spec decision first.
+**Not part of this change.** An unsupported `Content-Type` still returned 500. The governance spec did not list 415, so it needed a spec revision first; see the entry above.
 
 **Verification.** `mvn verify` passes with contract validation (1062 API tests) and coverage of 97.02% instructions, 97.69% lines and 95.87% branches. New tests cover the handler and requests through the interceptor, with and without a key. In a container, a build of this change returned 404 for unknown paths inside and outside `/v1`, still returned 401 for a known admin path without a key and 405 for a wrong method, and logged no ERROR line for the 404s.
 
@@ -333,8 +349,8 @@ The existing unit, integration, 95% coverage, and container scan gates remain
 enabled; the consolidated PR must pass them before merging.
 
 **Spec:**
-[`cycles-governance-admin-v0.1.25.yaml`](https://github.com/runcycles/cycles-protocol/blob/8b7f7139eae245b47eac937b43fb94a215c6779b/cycles-governance-admin-v0.1.25.yaml)
-(OpenAPI 3.1.0, info.version `0.1.25.50`; adds CASCADE SEMANTICS — Rule 1 `PATCH
+[`cycles-governance-admin-v0.1.25.yaml`](https://github.com/runcycles/cycles-protocol/blob/4475a0d1d671f9f978093811e383624289a78fd2/cycles-governance-admin-v0.1.25.yaml)
+(OpenAPI 3.1.0, info.version `0.1.25.51`; adds CASCADE SEMANTICS — Rule 1 `PATCH
 /v1/admin/tenants/{tenant_id}` to CLOSED cascades owned budgets (→CLOSED), webhook
 subscriptions (→DISABLED), and API keys (→REVOKED) under a shared correlation_id
 — Rule 1 permits **Mode A (atomic)** or **Mode B
@@ -375,7 +391,8 @@ idempotency and replay, retryable write conflicts, `allowed_url_patterns` and
 `scope_filter` matching, `FROZEN` settlement, and commit overage resolution;
 v0.1.25.49 applies `ApiKey.scope_filter` to `listTenantEvents` — implemented
 here in 0.1.25.62; v0.1.25.50 applies it to the tenant webhook operations —
-implemented here in 0.1.25.63) in
+implemented here in 0.1.25.63; v0.1.25.51 documents 415 for operations with a
+request body — implemented here after 0.1.25.64) in
 [cycles-protocol](https://github.com/runcycles/cycles-protocol)
 
 **Server:** Spring Boot 3.5.16 / Java 21 / Jedis 7.5.2 · commons-lang3 3.18.0

@@ -1139,6 +1139,24 @@ class BudgetControllerTest {
     // ========== POST /v1/admin/budgets/freeze ==========
 
     @Test
+    void freezeAndUnfreeze_unsupportedContentType_return415AndChangeNothing() throws Exception {
+        // The type is checked before the optional body, so an empty body does not matter.
+        for (String operation : List.of("freeze", "unfreeze")) {
+            for (String body : List.of("x", "")) {
+                mockMvc.perform(post("/v1/admin/budgets/" + operation)
+                                .param("scope", "tenant:tenant-1/workspace:team1")
+                                .param("unit", "USD_MICROCENTS")
+                                .header("X-Admin-API-Key", "test-admin-key")
+                                .contentType(MediaType.TEXT_PLAIN).content(body))
+                        .andExpect(status().isUnsupportedMediaType())
+                        .andExpect(jsonPath("$.error").value("INVALID_REQUEST"));
+            }
+        }
+        verify(budgetRepository, never()).freeze(any(), any());
+        verify(budgetRepository, never()).unfreeze(any(), any());
+    }
+
+    @Test
     void freezeBudget_returns200() throws Exception {
         BudgetLedger ledger = BudgetLedger.builder()
                 .ledgerId("led-1").scope("tenant:tenant-1/workspace:team1").unit(UnitEnum.USD_MICROCENTS)
