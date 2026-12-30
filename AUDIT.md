@@ -1,5 +1,15 @@
 # Complete Budget Governance v0.1.25.64 — Admin Server Audit
 
+## 2026-12-30 — Unknown paths return 404 (unreleased)
+
+**Problem.** A request to a path without a controller returned 500 `INTERNAL_ERROR` and logged an ERROR line with a stack trace. Such a path matches Spring's static resource route `/**`. Inside `/v1`, `AuthInterceptor` sees that route, finds no rule for it and lets the request through; outside `/v1` it does not run. `GlobalExceptionHandler` had no handler for the `NoResourceFoundException` that follows. Nothing is served on that route, so no endpoint was exposed. Anyone could trigger the ERROR lines and raise the 5xx rate without a key.
+
+**Change.** `GlobalExceptionHandler` maps `NoResourceFoundException` to 404 `NOT_FOUND` with the standard error envelope and the message that the runtime server uses. It logs a WARN line and writes the usual failure audit entry, with status 404. As before, that entry counts as unauthenticated even if a key was sent, because the interceptor does not check keys on this route. Authentication and routing are unchanged. The path is not part of the YAML contract, which defines `NOT_FOUND` in `ErrorCode`.
+
+**Not changed.** An unsupported `Content-Type` still returns 500. The governance spec lists the statuses of each operation and 415 is not among them, so that needs a spec decision first.
+
+**Verification.** `mvn verify` passes with contract validation (1062 API tests) and coverage of 97.02% instructions, 97.69% lines and 95.87% branches. New tests cover the handler and requests through the interceptor, with and without a key. In a container, a build of this change returned 404 for unknown paths inside and outside `/v1`, still returned 401 for a known admin path without a key and 405 for a wrong method, and logged no ERROR line for the 404s.
+
 ## 2026-12-30 — 0.1.25.64 notes name the public probes (no version bump)
 
 The 0.1.25.64 image is published, so its CHANGELOG entry and the exposure note below now say that the public liveness and readiness probes also parse a request body. This was held back until the fixed image existed. Docs only.

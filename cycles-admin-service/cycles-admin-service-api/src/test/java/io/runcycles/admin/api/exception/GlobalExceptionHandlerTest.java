@@ -25,6 +25,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.servlet.HandlerMapping;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
@@ -231,6 +232,26 @@ class GlobalExceptionHandlerTest {
 
         verify(auditFailure).logFailure(any(HttpServletRequest.class), eq(405),
                 eq(ErrorCode.INVALID_REQUEST), anyString(), isNull());
+    }
+
+    @Test
+    void handleUnknownPath_returns404WithAuditEntryAndNoErrorLog(CapturedOutput output) {
+        when(mockRequest.getMethod()).thenReturn("GET");
+        when(mockRequest.getRequestURI()).thenReturn("/v1/nothing");
+        NoResourceFoundException ex = new NoResourceFoundException(
+                org.springframework.http.HttpMethod.GET, "/v1/nothing", "v1/nothing");
+
+        ResponseEntity<ErrorResponse> response = handler.handleUnknownPath(ex, mockRequest);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(response.getBody().getError()).isEqualTo(ErrorCode.NOT_FOUND);
+        assertThat(response.getBody().getMessage()).isEqualTo("Resource not found");
+        assertThat(response.getBody().getRequestId()).isNotNull();
+        verify(auditFailure).logFailure(eq(mockRequest), eq(404),
+                eq(ErrorCode.NOT_FOUND), eq("Resource not found"), isNull());
+        assertThat(output.getOut())
+                .contains("Admin request rejected", "path=/v1/nothing", "status=404")
+                .doesNotContain("Unhandled admin exception");
     }
 
     @Test

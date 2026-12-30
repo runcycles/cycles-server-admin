@@ -1,6 +1,7 @@
 package io.runcycles.admin.api.controller;
 
 import io.runcycles.admin.data.repository.ApiKeyRepository;
+import io.runcycles.admin.data.repository.AuditRepository;
 import io.runcycles.admin.api.service.EventService;
 import io.runcycles.admin.model.auth.ApiKeyValidationResponse;
 import io.runcycles.admin.model.auth.Capabilities;
@@ -34,6 +35,7 @@ class AuthControllerTest {
     @Autowired private AuthController authController;
     @MockitoBean private ApiKeyRepository apiKeyRepository;
     @MockitoBean private EventService eventService;
+    @MockitoBean private AuditRepository auditRepository;
     @MockitoBean private JedisPool jedisPool;
 
     private static final String ADMIN_KEY = "test-admin-key";
@@ -166,6 +168,26 @@ class AuthControllerTest {
                 .andExpect(jsonPath("$.error").value("INVALID_REQUEST"))
                 .andExpect(jsonPath("$.message").value(
                         org.hamcrest.Matchers.containsString("POST")));
+    }
+
+    @Test
+    void unknownPath_returns404ErrorEnvelopeWithOrWithoutKey() throws Exception {
+        for (String path : List.of("/v1/nothing", "/v1/admin/tenants/t1/nothing", "/nothing")) {
+            mockMvc.perform(get(path))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error").value("NOT_FOUND"))
+                    .andExpect(jsonPath("$.message").value("Resource not found"))
+                    .andExpect(jsonPath("$.request_id").isNotEmpty());
+            mockMvc.perform(post(path)
+                            .header("X-Admin-API-Key", ADMIN_KEY)
+                            .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error").value("NOT_FOUND"));
+        }
+        // Keys are not checked on these paths, so every entry is unauthenticated.
+        org.mockito.Mockito.verify(auditRepository, org.mockito.Mockito.times(6)).log(
+                org.mockito.ArgumentMatchers.argThat(entry -> "__unauth__".equals(entry.getTenantId())
+                        && entry.getStatus() == 404 && "NOT_FOUND".equals(entry.getErrorCode())));
     }
 
     @Test
