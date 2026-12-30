@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.servlet.HandlerMapping;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -159,6 +160,20 @@ public class GlobalExceptionHandler {
                 .error(ErrorCode.INVALID_REQUEST)
                 .message(message)
                 .build());
+    }
+
+    /**
+     * A path without a controller falls through to Spring's static resource
+     * route, which throws this. The message does not repeat the path; the log
+     * line and the audit entry record it.
+     */
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ResponseEntity<ErrorResponse> handleUnknownPath(NoResourceFoundException ex, HttpServletRequest request) {
+        String message = "Resource not found";
+        logRequestError(request, HttpStatus.NOT_FOUND.value(), ErrorCode.NOT_FOUND, message);
+        auditFailure.logFailure(request, HttpStatus.NOT_FOUND.value(), ErrorCode.NOT_FOUND, message, null);
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+            .body(errorBuilder(request).error(ErrorCode.NOT_FOUND).message(message).build());
     }
 
     @ExceptionHandler(Exception.class)
