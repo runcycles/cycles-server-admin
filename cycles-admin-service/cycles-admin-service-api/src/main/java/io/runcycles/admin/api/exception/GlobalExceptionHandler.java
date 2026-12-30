@@ -16,6 +16,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.servlet.HandlerMapping;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
@@ -174,6 +175,18 @@ public class GlobalExceptionHandler {
         auditFailure.logFailure(request, HttpStatus.NOT_FOUND.value(), ErrorCode.NOT_FOUND, message, null);
         return ResponseEntity.status(HttpStatus.NOT_FOUND)
             .body(errorBuilder(request).error(ErrorCode.NOT_FOUND).message(message).build());
+    }
+
+    @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+    public ResponseEntity<ErrorResponse> handleUnsupportedMediaType(
+            HttpMediaTypeNotSupportedException ex, HttpServletRequest request) {
+        String message = "Unsupported media type";
+        logRequestError(request, HttpStatus.UNSUPPORTED_MEDIA_TYPE.value(), ErrorCode.INVALID_REQUEST, message);
+        auditFailure.logFailure(request, HttpStatus.UNSUPPORTED_MEDIA_TYPE.value(),
+                ErrorCode.INVALID_REQUEST, message, null);
+        // The Accept header names the supported types.
+        return ResponseEntity.status(HttpStatus.UNSUPPORTED_MEDIA_TYPE).headers(ex.getHeaders())
+            .body(errorBuilder(request).error(ErrorCode.INVALID_REQUEST).message(message).build());
     }
 
     @ExceptionHandler(Exception.class)

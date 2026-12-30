@@ -29,7 +29,7 @@ import java.util.Map;
  * {@code TestRestTemplate} call is wrapped with
  * {@link ContractValidatingRestTemplateInterceptor}, so responses are
  * contract-validated against the pinned admin spec on
- * {@code cycles-protocol@main} — exactly like the MockMvc unit layer.
+ * the pinned cycles-protocol revision — exactly like the MockMvc unit layer.
  *
  * <p>Why: MockMvc tests use mocked repositories; integration tests drive
  * the full controller → service → Redis → Lua path, producing the widest

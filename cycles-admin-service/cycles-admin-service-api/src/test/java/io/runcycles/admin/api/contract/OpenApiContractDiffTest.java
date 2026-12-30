@@ -43,7 +43,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  *
  * <p>Diffs SpringDoc's generated {@code /api-docs} output (the server's
  * self-declared OpenAPI surface) against the authoritative admin spec on
- * {@code cycles-protocol@main}. Catches the drift class that runtime
+ * the pinned cycles-protocol revision. Catches the drift class that runtime
  * validation can't see: endpoints that exist in the spec but aren't
  * implemented on the server (or vice versa), and operation-level drift
  * in paths both have.
@@ -150,7 +150,7 @@ class OpenApiContractDiffTest {
                     System.out.println("  [compat] " + op.getHttpMethod() + " " + op.getPathUrl()));
         }
 
-        assertAll("structural diff between spec (cycles-protocol@main) and server /api-docs",
+        assertAll("structural diff between spec (ContractSpecLoader.SPEC_REVISION) and server /api-docs",
                 () -> assertTrue(missing.isEmpty(),
                         "Spec operations MISSING on server (server doesn't implement these): " + formatEndpoints(missing)),
                 () -> assertTrue(extra.isEmpty(),

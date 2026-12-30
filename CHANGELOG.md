@@ -16,7 +16,8 @@ new optional request fields) are **not** considered breaking.
 
 ## [Unreleased]
 
-- **Fixed:** a request to a path that does not exist now returns 404 `NOT_FOUND`, as on the runtime server. It returned 500 `INTERNAL_ERROR` and wrote an ERROR log line with a stack trace, which could trigger alerts on server errors. It now writes a WARN line, and its audit entry has status 404 instead of 500.
+- **Fixed:** a request to a path that does not exist now returns 404 `NOT_FOUND`, as on the runtime server. It returned 500 `INTERNAL_ERROR` and wrote an ERROR log line with a stack trace, which could trigger alerts on server errors. It now writes a WARN line, and its audit entry has status 404 instead of 500. (#294)
+- **Fixed:** the server now returns 415 `INVALID_REQUEST` when a request body has an unsupported `Content-Type` or none, as on the runtime server. Both cases returned 500 `INTERNAL_ERROR` and wrote an ERROR log line with a stack trace. Governance spec 0.1.25.51 documents the new status. The `Accept` response header names the supported types. It now writes a WARN line, and its audit entry has status 415 and `INVALID_REQUEST`. Requests with `Content-Type: application/json` are unaffected. (#295)
 
 ## [0.1.25.64] — 2026-12-30
 

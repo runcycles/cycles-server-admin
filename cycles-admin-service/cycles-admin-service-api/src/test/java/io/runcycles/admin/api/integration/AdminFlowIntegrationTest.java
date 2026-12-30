@@ -24,7 +24,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * Full-stack HTTP + Redis integration test. Drives the real controller →
  * service → Redis (Lua) path via {@code TestRestTemplate}, with every
  * response contract-validated against the pinned admin spec on
- * {@code cycles-protocol@main} via
+ * the pinned cycles-protocol revision via
  * {@link io.runcycles.admin.api.contract.ContractValidatingRestTemplateInterceptor}.
  *
  * <p>This test is deliberately broad rather than exhaustive — it exercises
@@ -172,7 +172,7 @@ class AdminFlowIntegrationTest extends BaseIntegrationTest {
         // ApiKeyAuth branch of /v1/auth/introspect and the tenant-shape
         // AuthIntrospectResponse (auth_type=tenant, tenant_id, scope_filter,
         // NORMATIVE capability derivation). Contract validator catches any
-        // schema drift on this shape against cycles-protocol@main.
+        // schema drift on this shape against the pinned spec.
         ResponseEntity<Map> tenantIntrospect = restTemplate.exchange(
                 baseUrl() + "/v1/auth/introspect", HttpMethod.GET,
                 new HttpEntity<>(tenantH),
@@ -306,7 +306,7 @@ class AdminFlowIntegrationTest extends BaseIntegrationTest {
         // --- 26. v0.1.25.27: audit filter DSL end-to-end ---
         // Exercise the new listAuditLogs filter DSL through real Redis.
         // Contract interceptor validates every response shape against
-        // the pinned spec (v0.1.25.24); assertions below confirm the
+        // the pinned spec; assertions below confirm the
         // new predicates actually filter entries correctly in the full
         // stack — not just the MockMvc controller tests.
 
