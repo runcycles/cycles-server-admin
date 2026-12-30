@@ -1,6 +1,10 @@
-# Complete Budget Governance v0.1.25.64 — Admin Server Audit
+# Complete Budget Governance v0.1.25.65 — Admin Server Audit
 
-## 2026-12-30 — Unsupported Content-Type returns 415; contract pin at governance spec 0.1.25.51 (unreleased)
+## 2026-12-30 — Release preparation for 0.1.25.65
+
+The Maven revision and production Compose images are aligned at 0.1.25.65. The release carries #294 (404 for unknown paths) and #295 (415 for an unsupported `Content-Type`, and the governance spec 0.1.25.51 contract pin), both below, and no other runtime change. The full-stack production Compose file keeps runtime 0.1.25.66 and events worker 0.1.25.36.
+
+## 2026-12-30 — Unsupported Content-Type returns 415; contract pin at governance spec 0.1.25.51 (0.1.25.65)
 
 **Problem.** A request body with an unsupported `Content-Type`, or without one, returned 500 `INTERNAL_ERROR` and logged an ERROR line with a stack trace. `GlobalExceptionHandler` had no handler for `HttpMediaTypeNotSupportedException`. A 500 suggests a server fault and invites a retry that cannot succeed.
 
@@ -16,7 +20,7 @@
 
 **Verification.** `mvn verify` passes with contract validation against the pinned revision (208 model, 736 data and 1065 API tests) and coverage of 97.03% instructions, 97.69% lines and 95.87% branches. The integration tests pass as well (60 data and 18 API tests). New tests cover an unsupported and a missing type (envelope, `Accept` header and one audit entry each), 401 without a key, and freeze and unfreeze with and without content. In a container, a build of the same handler returned 415 on all 21 operations, 200 for a freeze without a body and 401 without a key.
 
-## 2026-12-30 — Unknown paths return 404 (unreleased)
+## 2026-12-30 — Unknown paths return 404 (0.1.25.65)
 
 **Problem.** A request to a path without a controller returned 500 `INTERNAL_ERROR` and logged an ERROR line with a stack trace. Such a path matches Spring's static resource route `/**`. Inside `/v1`, `AuthInterceptor` sees that route, finds no rule for it and lets the request through; outside `/v1` it does not run. `GlobalExceptionHandler` had no handler for the `NoResourceFoundException` that follows. Nothing is served on that route, so no endpoint was exposed. Anyone could trigger the ERROR lines and raise the 5xx rate without a key.
 
