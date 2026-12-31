@@ -13,6 +13,7 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.BeanPropertyBindingResult;
@@ -50,7 +51,9 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.hamcrest.Matchers.containsString;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -480,5 +483,40 @@ class GlobalExceptionHandlerTest {
                 eq(ErrorCode.BUDGET_NOT_FOUND), anyString(), isNull());
         verify(auditFailure, never()).logFailure(eq(mockRequest), eq(500),
                 eq(ErrorCode.INTERNAL_ERROR), anyString(), any());
+    }
+
+    @Test
+    void errorsAreJsonWhateverTheAcceptHeaderSays(CapturedOutput output) throws Exception {
+        @RestController
+        class TextFixtureController {
+            @GetMapping(value = "/text", produces = "text/plain")
+            String text() {
+                return "ok";
+            }
+        }
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(new TextFixtureController())
+                .setControllerAdvice(handler)
+                .build();
+        List<String> acceptHeaders = List.of("application/json", "application/xml", "application/vnd.x+json",
+                "application/json;q=0", "not-a-type");
+
+        for (String accept : acceptHeaders) {
+            mvc.perform(get("/text").accept(accept))
+                    .andExpect(status().isNotAcceptable())
+                    .andExpect(content().contentType(MediaType.APPLICATION_JSON))
+                    .andExpect(jsonPath("$.error").value("INVALID_REQUEST"))
+                    .andExpect(jsonPath("$.message").value("Not acceptable"));
+            mvc.perform(post("/text").accept(accept))
+                    .andExpect(status().isMethodNotAllowed())
+                    .andExpect(content().contentType(MediaType.APPLICATION_JSON))
+                    .andExpect(jsonPath("$.error").value("INVALID_REQUEST"));
+        }
+        mvc.perform(get("/text").accept("application/json"))
+                .andExpect(header().string(HttpHeaders.ACCEPT, "text/plain"));
+
+        verify(auditFailure, times(acceptHeaders.size() + 1)).logFailure(any(HttpServletRequest.class), eq(406),
+                eq(ErrorCode.INVALID_REQUEST), eq("Not acceptable"), isNull());
+        verify(auditFailure, never()).logFailure(any(), eq(500), any(), any(), any());
+        assertThat(output.getOut()).doesNotContain("Unhandled admin exception");
     }
 }

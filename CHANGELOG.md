@@ -14,6 +14,11 @@ changes to request/response bodies or Lua-script semantics would require a
 minor bump. Additive fields (new optional response fields, new enum values,
 new optional request fields) are **not** considered breaking.
 
+## [Unreleased]
+
+- **Fixed:** an endpoint outside `/v1` now returns 406 `INVALID_REQUEST` when the client accepts only types that the endpoint does not offer, as on the runtime server. For example, `/actuator/prometheus` with the admin key and `Accept: application/json` returned 500 `INTERNAL_ERROR` and wrote an ERROR log line with a stack trace, which could trigger alerts on server errors. It now writes a WARN line, and its audit entry has status 406 instead of 500. (#299)
+- **Fixed:** outside `/v1`, requests with an `Accept` header that does not cover JSON now get a JSON body with a 404 for an unknown path, a 405 or a 406. The body was empty, or an HTML page for `text/html`. Successful responses and operations under `/v1` are unchanged. (#299)
+
 ## [0.1.25.66] — 2026-12-30
 
 - **Behaviour change: the API no longer reads or writes YAML.** The governance spec declares only `application/json`, but the server also processed `application/yaml` request bodies and silently ignored unknown fields in them. The same body sent as JSON gets 400. An operation that takes a request body now returns 415 `INVALID_REQUEST` for YAML. (#297)

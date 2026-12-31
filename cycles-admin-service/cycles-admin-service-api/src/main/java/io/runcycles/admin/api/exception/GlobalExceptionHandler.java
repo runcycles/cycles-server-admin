@@ -16,6 +16,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.HttpMediaTypeNotAcceptableException;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.servlet.HandlerMapping;
@@ -31,6 +32,15 @@ public class GlobalExceptionHandler {
 
     public GlobalExceptionHandler(AuditFailureService auditFailure) {
         this.auditFailure = auditFailure;
+    }
+
+    /**
+     * Starts an error response that is always JSON. Setting the type here makes Spring skip the
+     * {@code Accept} header. Outside {@code /v1}, that header can name only types this server cannot
+     * write; the error would then lose its body.
+     */
+    private static ResponseEntity.BodyBuilder jsonStatus(HttpStatusCode status) {
+        return ResponseEntity.status(status).contentType(MediaType.APPLICATION_JSON);
     }
 
     private String resolveRequestId(HttpServletRequest request) {
@@ -81,7 +91,7 @@ public class GlobalExceptionHandler {
                 method(request), path(request), route(request), ex.getHttpStatus(), ex.getErrorCode(),
                 resolveRequestId(request), resolveTraceId(request), ex.getClass().getName(), safe(ex.getMessage()));
         auditFailure.logFailure(request, ex.getHttpStatus(), ex.getErrorCode(), ex.getMessage(), null);
-        return ResponseEntity.status(ex.getHttpStatus()).body(errorBuilder(request)
+        return jsonStatus(HttpStatusCode.valueOf(ex.getHttpStatus())).body(errorBuilder(request)
             .error(ex.getErrorCode()).message(ex.getMessage()).details(ex.getDetails()).build());
     }
 
@@ -93,7 +103,7 @@ public class GlobalExceptionHandler {
         String fullMessage = "Validation failed: " + message;
         logRequestError(request, HttpStatus.BAD_REQUEST.value(), ErrorCode.INVALID_REQUEST, fullMessage);
         auditFailure.logFailure(request, HttpStatus.BAD_REQUEST.value(), ErrorCode.INVALID_REQUEST, fullMessage, null);
-        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+        return jsonStatus(HttpStatus.BAD_REQUEST)
             .body(errorBuilder(request).error(ErrorCode.INVALID_REQUEST).message(fullMessage).build());
     }
 
@@ -109,7 +119,7 @@ public class GlobalExceptionHandler {
         String fullMessage = "Validation failed: " + message;
         logRequestError(request, HttpStatus.BAD_REQUEST.value(), ErrorCode.INVALID_REQUEST, fullMessage);
         auditFailure.logFailure(request, HttpStatus.BAD_REQUEST.value(), ErrorCode.INVALID_REQUEST, fullMessage, null);
-        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+        return jsonStatus(HttpStatus.BAD_REQUEST)
             .body(errorBuilder(request).error(ErrorCode.INVALID_REQUEST).message(fullMessage).build());
     }
 
@@ -118,7 +128,7 @@ public class GlobalExceptionHandler {
         String message = "Missing required parameter: " + ex.getParameterName();
         logRequestError(request, HttpStatus.BAD_REQUEST.value(), ErrorCode.INVALID_REQUEST, message);
         auditFailure.logFailure(request, HttpStatus.BAD_REQUEST.value(), ErrorCode.INVALID_REQUEST, message, null);
-        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+        return jsonStatus(HttpStatus.BAD_REQUEST)
             .body(errorBuilder(request).error(ErrorCode.INVALID_REQUEST).message(message).build());
     }
 
@@ -128,7 +138,7 @@ public class GlobalExceptionHandler {
         logRequestError(request, HttpStatus.BAD_REQUEST.value(), ErrorCode.INVALID_REQUEST,
                 "Invalid value for parameter '" + ex.getName() + "'");
         auditFailure.logFailure(request, HttpStatus.BAD_REQUEST.value(), ErrorCode.INVALID_REQUEST, message, null);
-        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+        return jsonStatus(HttpStatus.BAD_REQUEST)
             .body(errorBuilder(request).error(ErrorCode.INVALID_REQUEST).message(message).build());
     }
 
@@ -136,7 +146,7 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorResponse> handleMalformedJson(HttpMessageNotReadableException ex, HttpServletRequest request) {
         logRequestError(request, HttpStatus.BAD_REQUEST.value(), ErrorCode.INVALID_REQUEST, "Malformed request body");
         auditFailure.logFailure(request, HttpStatus.BAD_REQUEST.value(), ErrorCode.INVALID_REQUEST, "Malformed request body", null);
-        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+        return jsonStatus(HttpStatus.BAD_REQUEST)
             .body(errorBuilder(request).error(ErrorCode.INVALID_REQUEST).message("Malformed request body").build());
     }
 
@@ -153,7 +163,7 @@ public class GlobalExceptionHandler {
         auditFailure.logFailure(request, HttpStatus.METHOD_NOT_ALLOWED.value(),
                 ErrorCode.INVALID_REQUEST, message, null);
 
-        ResponseEntity.BodyBuilder response = ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED);
+        ResponseEntity.BodyBuilder response = jsonStatus(HttpStatus.METHOD_NOT_ALLOWED);
         if (supported != null && !supported.isEmpty()) {
             response.allow(supported.toArray(HttpMethod[]::new));
         }
@@ -173,7 +183,7 @@ public class GlobalExceptionHandler {
         String message = "Resource not found";
         logRequestError(request, HttpStatus.NOT_FOUND.value(), ErrorCode.NOT_FOUND, message);
         auditFailure.logFailure(request, HttpStatus.NOT_FOUND.value(), ErrorCode.NOT_FOUND, message, null);
-        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+        return jsonStatus(HttpStatus.NOT_FOUND)
             .body(errorBuilder(request).error(ErrorCode.NOT_FOUND).message(message).build());
     }
 
@@ -185,7 +195,19 @@ public class GlobalExceptionHandler {
         auditFailure.logFailure(request, HttpStatus.UNSUPPORTED_MEDIA_TYPE.value(),
                 ErrorCode.INVALID_REQUEST, message, null);
         // The Accept header names the supported types.
-        return ResponseEntity.status(HttpStatus.UNSUPPORTED_MEDIA_TYPE).headers(ex.getHeaders())
+        return jsonStatus(HttpStatus.UNSUPPORTED_MEDIA_TYPE).headers(ex.getHeaders())
+            .body(errorBuilder(request).error(ErrorCode.INVALID_REQUEST).message(message).build());
+    }
+
+    /** Only paths outside {@code /v1}, such as the actuator, can throw this: the API ignores the {@code Accept} header. */
+    @ExceptionHandler(HttpMediaTypeNotAcceptableException.class)
+    public ResponseEntity<ErrorResponse> handleNotAcceptable(
+            HttpMediaTypeNotAcceptableException ex, HttpServletRequest request) {
+        String message = "Not acceptable";
+        logRequestError(request, HttpStatus.NOT_ACCEPTABLE.value(), ErrorCode.INVALID_REQUEST, message);
+        auditFailure.logFailure(request, HttpStatus.NOT_ACCEPTABLE.value(), ErrorCode.INVALID_REQUEST, message, null);
+        // The Accept header names the types that the endpoint can write, if Spring knows them.
+        return jsonStatus(HttpStatus.NOT_ACCEPTABLE).headers(ex.getHeaders())
             .body(errorBuilder(request).error(ErrorCode.INVALID_REQUEST).message(message).build());
     }
 
@@ -210,7 +232,7 @@ public class GlobalExceptionHandler {
         extras.put("exception_class", ex.getClass().getName());
         auditFailure.logFailure(request, HttpStatus.INTERNAL_SERVER_ERROR.value(),
                 ErrorCode.INTERNAL_ERROR, ex.getMessage(), extras);
-        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+        return jsonStatus(HttpStatus.INTERNAL_SERVER_ERROR)
             .body(errorBuilder(request)
                 .error(ErrorCode.INTERNAL_ERROR)
                 .message("Internal error")
