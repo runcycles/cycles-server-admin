@@ -14,10 +14,11 @@ changes to request/response bodies or Lua-script semantics would require a
 minor bump. Additive fields (new optional response fields, new enum values,
 new optional request fields) are **not** considered breaking.
 
-## [Unreleased]
+## [0.1.25.66] — 2026-12-30
 
 - **Behaviour change: the API no longer reads or writes YAML.** The governance spec declares only `application/json`, but the server also processed `application/yaml` request bodies and silently ignored unknown fields in them. The same body sent as JSON gets 400. An operation that takes a request body now returns 415 `INVALID_REQUEST` for YAML. (#297)
 - **Fixed:** response bodies of operations under `/v1` are now always `application/json`, whatever the `Accept` header says. Previously a request to create an API key with, for example, `Accept: application/xml` created the key, but the response was an empty 406, so the client never received the secret. Clients that asked for `application/yaml` or for a type such as `application/vnd.x+json` got their type and now get `application/json`. (#297)
+- Updated the full-stack production Compose file to runtime `cycles-server` 0.1.25.67, which makes the same two changes on its API.
 
 ## [0.1.25.65] — 2026-12-30
 
