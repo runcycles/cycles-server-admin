@@ -194,10 +194,13 @@ class AuthControllerTest {
     void validate_unsupportedOrMissingContentType_returns415WithAcceptHeader() throws Exception {
         for (var request : List.of(
                 post("/v1/auth/validate").contentType(MediaType.TEXT_PLAIN).content("x"),
+                post("/v1/auth/validate").contentType(MediaType.APPLICATION_YAML).content("key_secret: x"),
                 post("/v1/auth/validate").content("x"))) {
             mockMvc.perform(request.header("X-Admin-API-Key", ADMIN_KEY))
                     .andExpect(status().isUnsupportedMediaType())
-                    .andExpect(header().string("Accept", org.hamcrest.Matchers.containsString("application/json")))
+                    .andExpect(header().string("Accept", org.hamcrest.Matchers.allOf(
+                            org.hamcrest.Matchers.containsString("application/json"),
+                            org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("yaml")))))
                     .andExpect(jsonPath("$.error").value("INVALID_REQUEST"))
                     .andExpect(jsonPath("$.message").value("Unsupported media type"))
                     .andExpect(jsonPath("$.request_id").isNotEmpty());

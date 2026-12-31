@@ -14,6 +14,11 @@ changes to request/response bodies or Lua-script semantics would require a
 minor bump. Additive fields (new optional response fields, new enum values,
 new optional request fields) are **not** considered breaking.
 
+## [Unreleased]
+
+- **Behaviour change: the API no longer reads or writes YAML.** The governance spec declares only `application/json`, but the server also processed `application/yaml` request bodies and silently ignored unknown fields in them. The same body sent as JSON gets 400. An operation that takes a request body now returns 415 `INVALID_REQUEST` for YAML. (#297)
+- **Fixed:** response bodies of operations under `/v1` are now always `application/json`, whatever the `Accept` header says. Previously a request to create an API key with, for example, `Accept: application/xml` created the key, but the response was an empty 406, so the client never received the secret. Clients that asked for `application/yaml` or for a type such as `application/vnd.x+json` got their type and now get `application/json`. (#297)
+
 ## [0.1.25.65] — 2026-12-30
 
 - **Fixed:** a request to a path that does not exist now returns 404 `NOT_FOUND`, as on the runtime server. It returned 500 `INTERNAL_ERROR` and wrote an ERROR log line with a stack trace, which could trigger alerts on server errors. It now writes a WARN line, and its audit entry has status 404 instead of 500. (#294)
