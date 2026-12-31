@@ -1,5 +1,15 @@
 # Complete Budget Governance v0.1.25.66 — Admin Server Audit
 
+## 2026-12-31 — Unacceptable `Accept` header returns 406; error bodies outside `/v1` are JSON (no version bump)
+
+**Problem.** `GlobalExceptionHandler` had no handler for `HttpMediaTypeNotAcceptableException`. An endpoint outside `/v1` that could not write the requested type, such as `/actuator/prometheus` with the admin key and `Accept: application/json`, returned 500 `INTERNAL_ERROR`, logged an ERROR line with a stack trace and wrote an audit entry with status 500. For `Accept: application/xml` the client got an empty 406, but the log line and audit entry still said 500. Other errors outside `/v1` also followed the `Accept` header, so their body was empty, or an HTML page for `text/html`.
+
+**Change.** The new handler returns 406 `INVALID_REQUEST` with the message that the runtime server uses and, when Spring knows them, an `Accept` header that names the supported types. It logs a WARN line and writes the usual failure audit entry, with status 406. Every error response that the handler builds now sets `Content-Type: application/json`, so Spring no longer consults the `Accept` header for them. Requests under `/v1` already behaved like this. No YAML contract change: the spec does not cover these paths.
+
+**Not changed.** With the admin key and an `Accept` header that covers JSON, an unknown health component such as `/actuator/health/nonexistent` still gets an empty 404, which does not reach the exception handler. A health request that accepts only JSON in a charset the server cannot write, such as `application/json;charset=ISO-8859-1`, still returns 500 `INTERNAL_ERROR`, now with its JSON body.
+
+**Verification.** `mvn verify` passes with contract validation (208 model, 736 data and 1068 API tests) and coverage of 97.03% instructions, 97.70% lines and 95.85% branches. The integration tests pass as well (60 data and 18 API tests). The new test fails with the old handler. In containers, a build of this change and the released 0.1.25.66 image answered the same 156 requests: 13 different ones, each with 12 `Accept` settings. The released image logged 32 ERROR lines for them and this build none; the audit entries that had status 500 have 406. No successful response and no response under `/v1` changed.
+
 ## 2026-12-30 — Release preparation for 0.1.25.66
 
 The Maven revision and production Compose images are aligned at 0.1.25.66. The release carries #297 (the API reads and writes JSON only, below) and no other runtime change. The full-stack production Compose file moves to runtime 0.1.25.67, which carries the same change, and keeps events worker 0.1.25.36.
