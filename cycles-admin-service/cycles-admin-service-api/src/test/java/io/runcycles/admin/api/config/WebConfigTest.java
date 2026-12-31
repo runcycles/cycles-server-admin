@@ -5,11 +5,16 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.MediaType;
+import org.springframework.http.converter.HttpMessageConverters;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.servlet.config.annotation.CorsRegistration;
 import org.springframework.web.servlet.config.annotation.CorsRegistry;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistration;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
+
+import java.util.ArrayList;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -34,6 +39,24 @@ class WebConfigTest {
         ArgumentCaptor<String> pathCaptor = ArgumentCaptor.forClass(String.class);
         verify(registration).addPathPatterns(pathCaptor.capture());
         assertThat(pathCaptor.getValue()).isEqualTo("/v1/**");
+    }
+
+    @Test
+    void configureMessageConverters_removesOnlyTheYamlConverter() {
+        // Without the configuration Spring registers YAML, because springdoc brings the library.
+        List<List<MediaType>> expected = supportedTypes(HttpMessageConverters.forServer().registerDefaults());
+        assertThat(expected.removeIf(types -> types.contains(MediaType.APPLICATION_YAML))).isTrue();
+
+        HttpMessageConverters.ServerBuilder builder = HttpMessageConverters.forServer().registerDefaults();
+        new WebConfig(authInterceptor).configureMessageConverters(builder);
+
+        assertThat(supportedTypes(builder)).isEqualTo(expected);
+    }
+
+    private static List<List<MediaType>> supportedTypes(HttpMessageConverters.ServerBuilder builder) {
+        List<List<MediaType>> types = new ArrayList<>();
+        builder.build().forEach(converter -> types.add(converter.getSupportedMediaTypes()));
+        return types;
     }
 
     @Test

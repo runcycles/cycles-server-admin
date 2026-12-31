@@ -56,6 +56,38 @@ class ApiKeyControllerTest {
     }
 
     @Test
+    void createApiKey_returnsTheSecretInJsonWhateverTheAcceptHeaderSays() throws Exception {
+        when(apiKeyRepository.create(any())).thenReturn(ApiKeyCreateResponse.builder()
+                .keyId("key_123").keySecret("gov_secret").keyPrefix("gov_secret1234")
+                .tenantId("tenant-1").permissions(List.of("balances:read"))
+                .createdAt(Instant.now()).expiresAt(Instant.now().plusSeconds(86400))
+                .build());
+
+        // Spring routes these paths to the same operation.
+        for (String path : List.of("/v%31/admin/api-keys", "/v1;lang=en/admin/api-keys")) {
+            mockMvc.perform(post(java.net.URI.create(path))
+                            .header("X-Admin-API-Key", ADMIN_KEY)
+                            .accept(MediaType.APPLICATION_YAML)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"tenant_id\":\"tenant-1\",\"name\":\"My Key\"}"))
+                    .andExpect(status().isCreated())
+                    .andExpect(content().contentType(MediaType.APPLICATION_JSON))
+                    .andExpect(jsonPath("$.key_secret").value("gov_secret"));
+        }
+        for (String accept : List.of("application/yaml", "application/yaml, */*;q=0.5", "application/xml",
+                "application/yaml, application/json;charset=ISO-8859-1;q=0.5", "application/json;q=0", "not-a-type")) {
+            mockMvc.perform(post("/v1/admin/api-keys")
+                            .header("X-Admin-API-Key", ADMIN_KEY)
+                            .accept(accept)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"tenant_id\":\"tenant-1\",\"name\":\"My Key\"}"))
+                    .andExpect(status().isCreated())
+                    .andExpect(content().contentType(MediaType.APPLICATION_JSON))
+                    .andExpect(jsonPath("$.key_secret").value("gov_secret"));
+        }
+    }
+
+    @Test
     void createApiKey_missingTenantId_returns400() throws Exception {
         mockMvc.perform(post("/v1/admin/api-keys")
                         .header("X-Admin-API-Key", ADMIN_KEY)

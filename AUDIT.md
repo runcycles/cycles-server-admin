@@ -1,5 +1,15 @@
 # Complete Budget Governance v0.1.25.65 — Admin Server Audit
 
+## 2026-12-30 — The API reads and writes JSON only (unreleased)
+
+**Problem.** The server processed `application/yaml` request bodies and answered in YAML when the `Accept` header preferred it. The governance spec declares only `application/json`. springdoc puts `jackson-dataformat-yaml` on the classpath, so Spring registers a YAML converter by itself. That converter does not use this server's Jackson settings. A YAML request with an unknown field created a tenant; the same body sent as JSON gets 400. YAML responses had timestamps as numbers, where the spec requires date strings.
+
+**Request bodies.** `WebConfig` removes the YAML converter, so an operation that takes a body returns the existing 415 `INVALID_REQUEST` for YAML, and the `Accept` header of that response no longer names it. The library stays on the classpath because springdoc needs it. Bodies sent as a suffixed JSON type such as `application/vnd.x+json` are still accepted. No YAML contract change.
+
+**Responses.** For most operations Spring compares the `Accept` header with the response types only after the controller has run. For a type that it could not write, such as `application/xml`, an API key was created and the client got an empty 406 without the secret. The server logged an ERROR line and wrote a failure audit entry with status 500 next to the one for the success. Without the converter this would also have hit clients that ask for YAML. `WebConfig` therefore ignores the header for paths that Spring routes under `/v1/` and writes every response body there as `application/json`, which RFC 9110 section 12.4.1 permits. A first version only added JSON as a fallback; the review found headers that still lost the response, such as `application/json` with an unsupported charset. Other paths, such as the actuator, still use the header.
+
+**Verification.** `mvn verify` passes with contract validation (208 model, 736 data and 1067 API tests; all 46 spec operations covered) and coverage of 97.03% instructions, 97.69% lines and 95.85% branches. The integration tests pass as well (60 data and 18 API tests). New tests cover the converter list, a YAML body on `/v1/auth/validate` with its audit entry, and the API key secret in JSON for six `Accept` headers. In containers, a build of this change and the released images answered the same requests with 12 `Accept` headers and without one. Every one of these requests under `/v1` now gets a JSON response, including for a malformed header and for JSON with an unsupported charset. Outside `/v1`, only the ones whose first choice is YAML changed: they already got an error (404, 406 or 500), which was written in YAML and now has no body.
+
 ## 2026-12-30 — Release preparation for 0.1.25.65
 
 The Maven revision and production Compose images are aligned at 0.1.25.65. The release carries #294 (404 for unknown paths) and #295 (415 for an unsupported `Content-Type`, and the governance spec 0.1.25.51 contract pin), both below, and no other runtime change. The full-stack production Compose file keeps runtime 0.1.25.66 and events worker 0.1.25.36.
