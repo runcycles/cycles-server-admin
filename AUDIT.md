@@ -1,6 +1,10 @@
-# Complete Budget Governance v0.1.25.65 — Admin Server Audit
+# Complete Budget Governance v0.1.25.66 — Admin Server Audit
 
-## 2026-12-30 — The API reads and writes JSON only (unreleased)
+## 2026-12-30 — Release preparation for 0.1.25.66
+
+The Maven revision and production Compose images are aligned at 0.1.25.66. The release carries #297 (the API reads and writes JSON only, below) and no other runtime change. The full-stack production Compose file moves to runtime 0.1.25.67, which carries the same change, and keeps events worker 0.1.25.36.
+
+## 2026-12-30 — The API reads and writes JSON only (0.1.25.66)
 
 **Problem.** The server processed `application/yaml` request bodies and answered in YAML when the `Accept` header preferred it. The governance spec declares only `application/json`. springdoc puts `jackson-dataformat-yaml` on the classpath, so Spring registers a YAML converter by itself. That converter does not use this server's Jackson settings. A YAML request with an unknown field created a tenant; the same body sent as JSON gets 400. YAML responses had timestamps as numbers, where the spec requires date strings.
 
